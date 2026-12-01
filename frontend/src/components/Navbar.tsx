@@ -32,6 +32,30 @@ export const Navbar: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<PanelNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  const isHomePage = location.pathname === '/';
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 12);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const handleAnchorJump = (sectionId: string) => {
+    setMobileMenuOpen(false);
+    if (location.pathname !== '/') {
+      navigate('/');
+      window.setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+      return;
+    }
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   useEffect(() => {
     setUserDropdownOpen(false);
@@ -98,7 +122,13 @@ export const Navbar: React.FC = () => {
   const isActive = (path: string) => location.pathname === path;
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-slate-200/80 bg-white/90 backdrop-blur-xl text-slate-900 transition-all">
+    <header
+      className={`sticky top-0 z-50 w-full text-slate-900 transition-all duration-300 ${
+        isScrolled || !isHomePage
+          ? 'border-b border-slate-200/85 bg-white/90 backdrop-blur-xl shadow-subtle'
+          : 'border-b border-transparent bg-white/40 backdrop-blur-sm'
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo */}
@@ -116,6 +146,32 @@ export const Navbar: React.FC = () => {
 
           {/* Desktop Navigation with Shared-Element Pill */}
           <nav className="hidden md:flex items-center gap-1" aria-label="Main navigation">
+            {isHomePage && !user && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleAnchorJump('product-showcase')}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 transition-colors cursor-pointer"
+                >
+                  Product
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAnchorJump('ai-coach')}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 transition-colors cursor-pointer"
+                >
+                  AI Coach
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAnchorJump('features')}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 transition-colors cursor-pointer"
+                >
+                  Features
+                </button>
+              </>
+            )}
+
             {navLinks.map((link) => {
               if (link.authOnly && !user) return null;
               const Icon = link.icon;
