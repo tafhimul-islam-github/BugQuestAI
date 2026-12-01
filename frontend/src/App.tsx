@@ -47,6 +47,9 @@ const LiveInterviewPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const DocsPage = lazy(() =>
+  import('./pages/DocsPage').then((m) => ({ default: m.DocsPage }))
+);
 const NotFoundPage = lazy(() =>
   import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 );
@@ -101,6 +104,7 @@ const AppShell: React.FC = () => {
             <Route path="/challenges/:slug" element={<CodingWorkspacePage />} />
             <Route path="/interviews/:sessionCode" element={<LiveInterviewPage />} />
             <Route path="/report/shared/:token" element={<PublicSharedReportPage />} />
+            <Route path="/docs" element={<DocsPage />} />
 
             {/* Authenticated Routes */}
             <Route

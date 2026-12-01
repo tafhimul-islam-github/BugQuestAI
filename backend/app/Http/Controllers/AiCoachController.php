@@ -30,6 +30,7 @@ class AiCoachController extends Controller
             'code' => 'required|string|max:65536',
             'error_context' => 'nullable|string|max:2000',
             'submission_id' => 'nullable|exists:submissions,id',
+            'response_language' => 'nullable|in:en,bn',
         ]);
 
         $challenge = Challenge::findOrFail($validated['challenge_id']);
@@ -43,7 +44,8 @@ class AiCoachController extends Controller
             $validated['code'],
             $validated['hint_level'],
             $validated['error_context'] ?? null,
-            $submission
+            $submission,
+            $validated['response_language'] ?? 'en'
         );
 
         // Persist session record

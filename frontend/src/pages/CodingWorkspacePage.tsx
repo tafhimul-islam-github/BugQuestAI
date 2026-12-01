@@ -124,6 +124,7 @@ export const CodingWorkspacePage: React.FC = () => {
   const [requestingHint, setRequestingHint] = useState(false);
   const [currentHint, setCurrentHint] = useState<AiHint | null>(null);
   const [hintError, setHintError] = useState<string | null>(null);
+  const [coachLanguage, setCoachLanguage] = useState<'en' | 'bn'>('en');
 
   // Post-Mortem & Chaos Testing State
   const [showPostMortemModal, setShowPostMortemModal] = useState(false);
@@ -473,8 +474,9 @@ export const CodingWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleRequestHint = async () => {
+  const handleRequestHint = async (spokenQuery?: string | React.MouseEvent) => {
     if (!challenge) return;
+    const voiceContext = typeof spokenQuery === 'string' && spokenQuery.trim() ? spokenQuery.trim() : null;
     setRequestingHint(true);
     setHintError(null);
     setBottomTab('coach');
@@ -482,13 +484,17 @@ export const CodingWorkspacePage: React.FC = () => {
 
     try {
       const lang = selectedLanguage || challenge.supported_languages?.[0] || 'javascript';
+      const combinedErrorContext = [submissionResult?.error_output, voiceContext ? `Learner voice question: ${voiceContext}` : null]
+        .filter(Boolean)
+        .join('\n') || undefined;
       const res = await api.ai.requestHint({
         challenge_id: challenge.id,
         hint_level: hintLevel,
         language: lang,
         code: activeFile?.content,
-        error_context: submissionResult?.error_output || undefined,
+        error_context: combinedErrorContext,
         submission_id: submissionResult?.id || undefined,
+        response_language: coachLanguage,
       });
 
       setCurrentHint(res.hint);
@@ -673,28 +679,30 @@ export const CodingWorkspacePage: React.FC = () => {
             <span className="hidden xl:inline">Reset Starter</span>
           </button>
 
-          <button
-            onClick={async () => {
-              if (!challenge) return;
-              try {
-                const res = await api.interviews.create({
-                  challenge_id: challenge.id,
-                  candidate_name: 'Alex Chen',
-                });
-                if (res.session?.session_code) {
-                  window.location.href = `/interviews/${res.session.session_code}`;
+          {(user?.role === 'educator' || user?.role === 'admin') && (
+            <button
+              onClick={async () => {
+                if (!challenge) return;
+                try {
+                  const res = await api.interviews.create({
+                    challenge_id: challenge.id,
+                    candidate_name: 'Candidate',
+                  });
+                  if (res.session?.session_code) {
+                    window.location.href = `/interviews/${res.session.session_code}`;
+                  }
+                } catch (err: any) {
+                  console.error('Failed to create interview session', err);
+                  alert('Could not start pair interview session: ' + (err?.message || 'Server error'));
                 }
-              } catch (err: any) {
-                console.error('Failed to create interview session', err);
-                alert('Could not start pair interview session: ' + (err?.message || 'Server error'));
-              }
-            }}
-            title="Start Mock Collaborative Interview Room"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold transition-all"
-          >
-            <Users className="w-3.5 h-3.5 text-indigo-600" />
-            <span className="hidden sm:inline">Pair Interview</span>
-          </button>
+              }}
+              title="Open Collaborative Pair Interview Room (Educator / Admin Only)"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold transition-all"
+            >
+              <Users className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="hidden sm:inline">Pair Interview</span>
+            </button>
+          )}
 
           <button
             onClick={() => setReportIssueOpen(true)}
@@ -1621,7 +1629,12 @@ export const CodingWorkspacePage: React.FC = () => {
               <div className="flex items-center gap-2">
                 {bottomTab === 'coach' && !consoleCollapsed && (
                   <>
-                    <VoiceCoachController currentHintText={currentHint?.explanation} />
+                    <VoiceCoachController
+                      currentHintText={currentHint?.explanation}
+                      language={coachLanguage}
+                      onLanguageChange={setCoachLanguage}
+                      onSpokenQuery={(query) => handleRequestHint(query)}
+                    />
                     <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200">
                       {(
                         [

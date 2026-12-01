@@ -28,11 +28,49 @@ class Phase2FeaturesTest extends TestCase
         $this->assertStringStartsWith('BQ-INT-', $session['session_code']);
         $this->assertEquals('Alice Rahman', $session['candidate_name']);
 
-        // 2. Retrieve public interview session by code
+        // 2. Retrieve public interview session by code as unauthenticated candidate (private rubric & notes hidden)
+        $this->app['auth']->forgetGuards();
         $getRes = $this->getJson("/api/interviews/{$session['session_code']}");
         $getRes->assertStatus(200);
         $this->assertEquals($session['id'], $getRes->json('session.id'));
         $this->assertNotNull($getRes->json('session.challenge'));
+        $this->assertFalse($getRes->json('is_interviewer'));
+        $this->assertArrayNotHasKey('evaluation_rubric', $getRes->json('session'));
+        $this->assertArrayNotHasKey('interviewer_notes', $getRes->json('session'));
+
+        // 3. Candidate syncs live code writing and proctoring violation event
+        $syncRes = $this->postJson("/api/interviews/{$session['session_code']}/sync", [
+            'active_file' => 'src/cart.js',
+            'files_map' => ['src/cart.js' => 'function fixedCart() { return true; }'],
+            'tab_switch_count' => 1,
+            'clipboard_attempt_count' => 2,
+            'proctoring_event' => [
+                'id' => 'evt-101',
+                'type' => 'TAB_SWITCH',
+                'message' => 'Integrity Alert: Tab switch detected.',
+                'timestamp' => '10:30:00 PM',
+            ],
+        ]);
+        $syncRes->assertStatus(200);
+        $this->assertEquals(1, $syncRes->json('live_sync.tab_switch_count'));
+        $this->assertEquals(2, $syncRes->json('live_sync.clipboard_attempt_count'));
+        $this->assertEquals('function fixedCart() { return true; }', $syncRes->json('live_sync.files_map')['src/cart.js']);
+        $this->assertCount(1, $syncRes->json('live_sync.proctoring_events'));
+
+        // 4. Interviewer retrieves session and sees synced candidate writing and proctoring logs
+        $interviewerGet = $this->actingAs($interviewer)->getJson("/api/interviews/{$session['session_code']}");
+        $interviewerGet->assertStatus(200);
+        $this->assertTrue($interviewerGet->json('is_interviewer'));
+        $this->assertEquals('function fixedCart() { return true; }', $interviewerGet->json('live_sync.files_map')['src/cart.js']);
+        $this->assertEquals('evt-101', $interviewerGet->json('live_sync.proctoring_events.0.id'));
+
+        // 5. Learner cannot create a pair interview session
+        $learner = User::factory()->create(['role' => 'learner']);
+        $learnerCreateRes = $this->actingAs($learner)->postJson('/api/interviews', [
+            'challenge_id' => $challenge->id,
+            'candidate_name' => 'Unauthorized Learner',
+        ]);
+        $learnerCreateRes->assertStatus(403);
     }
 
     public function test_interview_session_evaluation_sealing(): void
