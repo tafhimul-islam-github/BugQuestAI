@@ -15,6 +15,7 @@ class HintRequest(BaseModel):
     normalized_status: Optional[str] = Field(default='attempting')
     topics: List[str] = Field(default_factory=list)
     hint_history: List[str] = Field(default_factory=list)
+    response_language: Literal['en', 'bn'] = Field(default='en')
 
 class RetrievedChunk(BaseModel):
     id: str

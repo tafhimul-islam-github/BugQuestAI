@@ -25,7 +25,8 @@ class AiCoachService
         string $code,
         string $hintLevel,
         ?string $errorContext = null,
-        ?Submission $submission = null
+        ?Submission $submission = null,
+        string $responseLanguage = 'en'
     ): array {
         // Enforce progressive levels
         $validLevels = ['nudge', 'direction', 'debugging_guidance', 'detailed_explanation'];
@@ -45,6 +46,7 @@ class AiCoachService
             'error_context' => $errorContext,
             'normalized_status' => $submission?->status ?? 'attempting',
             'topics' => $challenge->topics ?? [],
+            'response_language' => in_array($responseLanguage, ['en', 'bn'], true) ? $responseLanguage : 'en',
         ];
 
         // 1. Attempt calling the dedicated FastAPI AI Service

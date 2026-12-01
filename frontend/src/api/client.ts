@@ -753,6 +753,7 @@ export const api = {
       code?: string;
       error_context?: string;
       submission_id?: number;
+      response_language?: 'en' | 'bn';
     }) =>
       request<{ hint: AiHint }>('/ai/hint', {
         method: 'POST',
@@ -810,7 +811,85 @@ export const api = {
         body: JSON.stringify(data),
       }),
     get: (sessionCode: string) =>
-      request<{ session: any }>(`/interviews/${sessionCode}`),
+      request<{
+        session: any;
+        is_interviewer?: boolean;
+        live_sync?: {
+          sync_seq?: number;
+          active_file: string | null;
+          files_map: Record<string, string> | null;
+          latest_code_preview?: string | null;
+          code_edit_count?: number;
+          test_run_count?: number;
+          candidate_focus_state?: 'focused' | 'tab_hidden' | 'window_blurred';
+          last_run_result: any | null;
+          tab_switch_count: number;
+          clipboard_attempt_count: number;
+          proctoring_events: Array<{
+            id: string;
+            type: string;
+            message: string;
+            detail?: string;
+            file?: string;
+            timestamp: string;
+          }>;
+          updated_at: string | null;
+        };
+      }>(`/interviews/${sessionCode}?_t=${Date.now()}`, {
+        cache: 'no-store',
+      }),
+    sync: (
+      sessionCode: string,
+      data: {
+        active_file?: string;
+        files_map?: Record<string, string>;
+        latest_code_preview?: string;
+        code_edit_count?: number;
+        test_run_count?: number;
+        candidate_focus_state?: 'focused' | 'tab_hidden' | 'window_blurred';
+        last_run_result?: any;
+        tab_switch_count?: number;
+        clipboard_attempt_count?: number;
+        proctoring_event?: {
+          id: string;
+          type: string;
+          message: string;
+          detail?: string;
+          file?: string;
+          timestamp: string;
+        };
+      }
+    ) =>
+      request<{ live_sync: any }>(`/interviews/${sessionCode}/sync`, {
+        method: 'POST',
+        cache: 'no-store',
+        body: JSON.stringify(data),
+      }),
+    run: (
+      sessionCode: string,
+      data: {
+        language?: string;
+        code?: string;
+        modified_files?: Array<{ path: string; content: string }>;
+      }
+    ) =>
+      request<{
+        status: string;
+        pass_count: number;
+        total_count: number;
+        execution_time_ms: number;
+        memory_kb: number;
+        error_output: string | null;
+        public_test_results: Array<{
+          test_case_id: number;
+          input?: string;
+          status: string;
+          error?: string;
+        }>;
+      }>(`/interviews/${sessionCode}/run`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
     evaluate: (sessionCode: string, data: { interviewer_notes?: string; evaluation_rubric: any; status?: string }) =>
       request<{ message: string; session: any }>(`/interviews/${sessionCode}/evaluate`, {
         method: 'POST',

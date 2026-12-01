@@ -3,17 +3,28 @@ import { Volume2, VolumeX, Mic, Globe } from 'lucide-react';
 
 interface VoiceCoachControllerProps {
   currentHintText?: string;
+  language?: 'en' | 'bn';
+  onLanguageChange?: (lang: 'en' | 'bn') => void;
   onSpokenQuery?: (query: string) => void;
 }
 
 export const VoiceCoachController: React.FC<VoiceCoachControllerProps> = ({
   currentHintText,
+  language: controlledLanguage,
+  onLanguageChange,
   onSpokenQuery,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [language, setLanguage] = useState<'en' | 'bn'>('en');
+  const [internalLanguage, setInternalLanguage] = useState<'en' | 'bn'>('en');
   const [speechSupported, setSpeechSupported] = useState(true);
+
+  const language = controlledLanguage ?? internalLanguage;
+  const toggleLanguage = () => {
+    const next = language === 'en' ? 'bn' : 'en';
+    setInternalLanguage(next);
+    onLanguageChange?.(next);
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -90,7 +101,7 @@ export const VoiceCoachController: React.FC<VoiceCoachControllerProps> = ({
       {/* Language Toggle */}
       <button
         type="button"
-        onClick={() => setLanguage(language === 'en' ? 'bn' : 'en')}
+        onClick={toggleLanguage}
         className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
           language === 'bn'
             ? 'bg-emerald-600 text-white shadow-xs'

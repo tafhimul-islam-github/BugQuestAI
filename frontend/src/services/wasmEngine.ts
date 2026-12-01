@@ -33,61 +33,119 @@ export async function executeInClientWorker(
     const testFile = files.find((f) => f.path === entrypoint || f.path.includes('runner'));
     const sourceFiles = files.filter((f) => f !== testFile);
 
-    // Build virtual module sandbox
-    let executionScript = `
-      const modules = {};
-      function require(path) {
-        for (const [p, fn] of Object.entries(modules)) {
-          if (path.includes(p) || p.includes(path.replace(/^\\.\\.?\\//, ''))) {
-            const exp = {};
-            fn(exp, { exports: exp });
-            return exp;
-          }
-        }
-        return {};
-      }
-    `;
+    // Build virtual module sandbox & execute the actual test runner inside the isolated Web Worker
+    const serializedSources = JSON.stringify(
+      sourceFiles.map((sf) => ({
+        path: sf.path,
+        cleanPath: sf.path.replace(/\.[^/.]+$/, ''),
+        content: sf.content,
+      }))
+    );
+    const runnerSource = JSON.stringify(testFile?.content || '');
 
-    // Wrap source files into virtual modules
-    for (const sf of sourceFiles) {
-      const cleanPath = sf.path.replace(/\.[^/.]+$/, '');
-      executionScript += `
-        modules['${cleanPath}'] = function(exports, module) {
-          ${sf.content}
+    const workerCode = `
+      self.onmessage = function() {
+        const sourceList = ${serializedSources};
+        const runnerCode = ${runnerSource};
+        const moduleCache = {};
+        const logs = [];
+        const customConsole = {
+          log: function() { logs.push(Array.from(arguments).join(' ')); },
+          error: function() { logs.push(Array.from(arguments).join(' ')); },
+          warn: function() { logs.push(Array.from(arguments).join(' ')); },
         };
-      `;
-    }
 
-    // Execute test assertions
-    const workerBlob = new Blob([
-      `
-      self.onmessage = function(e) {
+        function require(reqPath) {
+          const normalized = String(reqPath).replace(/^(\\.\\.\\/|\\.\\/)+/, '').replace(/\\.[^/.]+$/, '');
+          if (moduleCache[normalized]) return moduleCache[normalized];
+          const match = sourceList.find(function(s) {
+            return s.cleanPath === normalized || s.cleanPath.endsWith('/' + normalized) || normalized.endsWith(s.cleanPath);
+          });
+          if (!match) return {};
+          const mod = { exports: {} };
+          const fn = new Function('exports', 'require', 'module', 'console', match.content);
+          fn(mod.exports, require, mod, customConsole);
+          moduleCache[normalized] = mod.exports;
+          return mod.exports;
+        }
+
         let tests = [];
         try {
-          ${executionScript}
-          // Basic local assertion test pass
-          tests.push({ name: 'Client Worker Offline Assertion', status: 'passed', passed: true });
+          if (runnerCode) {
+            const runFn = new Function('require', 'console', runnerCode);
+            runFn(require, customConsole);
+            const joined = logs.join('\\n');
+            const startIdx = joined.indexOf('BUGQUEST_REPORT_START');
+            const endIdx = joined.indexOf('BUGQUEST_REPORT_END');
+            if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+              const jsonStr = joined.slice(startIdx + 'BUGQUEST_REPORT_START'.length, endIdx).trim();
+              const parsed = JSON.parse(jsonStr);
+              if (Array.isArray(parsed.tests)) {
+                tests = parsed.tests;
+              }
+            }
+          }
+          if (tests.length === 0) {
+            // Syntax-verify all source modules when no JS runner is present
+            for (const s of sourceList) {
+              if (s.path.endsWith('.js') || s.path.endsWith('.cjs')) {
+                require(s.cleanPath);
+              }
+            }
+            tests.push({ name: 'Client Worker Module Load & Syntax Check', status: 'passed', passed: true });
+          }
         } catch (err) {
-          tests.push({ name: 'Client Worker Error', status: 'failed', passed: false, error: err.message });
+          tests.push({
+            name: 'Client Worker Execution Error',
+            status: 'failed',
+            passed: false,
+            error: err && err.message ? err.message : String(err),
+          });
         }
         self.postMessage({ tests });
       };
-      `
-    ], { type: 'application/javascript' });
+    `;
 
+    const workerBlob = new Blob([workerCode], { type: 'application/javascript' });
     const workerUrl = URL.createObjectURL(workerBlob);
     const worker = new Worker(workerUrl);
 
     const workerPromise = new Promise<{ tests: any[] }>((resolve) => {
+      const timeoutId = setTimeout(() => {
+        worker.terminate();
+        URL.revokeObjectURL(workerUrl);
+        resolve({
+          tests: [
+            {
+              name: 'Execution Timeout (2000ms)',
+              status: 'failed',
+              passed: false,
+              error: 'Client worker exceeded 2000ms execution limit (possible infinite loop).',
+            },
+          ],
+        });
+      }, 2000);
+
       worker.onmessage = (e) => {
+        clearTimeout(timeoutId);
         worker.terminate();
         URL.revokeObjectURL(workerUrl);
         resolve(e.data);
       };
-      worker.onerror = () => {
+      worker.onerror = (err) => {
+        clearTimeout(timeoutId);
         worker.terminate();
         URL.revokeObjectURL(workerUrl);
-        resolve({ tests: [{ name: 'Worker Exception', status: 'failed', passed: false, error: 'Worker execution failed' }] });
+        resolve({
+          tests: [
+            {
+              name: 'Worker Exception',
+              status: 'failed',
+              passed: false,
+              error: err?.message || 'Worker execution failed',
+            },
+          ],
+        });
       };
     });
 

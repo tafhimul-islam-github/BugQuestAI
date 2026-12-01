@@ -404,9 +404,10 @@ class ChallengeController extends Controller
             'difficulty' => 'nullable|in:beginner,intermediate,advanced',
         ]);
 
+        $aiBaseUrl = rtrim(config('services.ai_coach.url', env('AI_SERVICE_URL', 'http://127.0.0.1:8001')), '/');
         $aiSynthesized = null;
         try {
-            $response = \Illuminate\Support\Facades\Http::timeout(6)->post('http://127.0.0.1:8001/api/v1/byob/sanitize-import', [
+            $response = \Illuminate\Support\Facades\Http::timeout(8)->post("{$aiBaseUrl}/api/v1/byob/sanitize-import", [
                 'repo_url' => $validated['repo_url'],
                 'issue_description' => $validated['issue_description'],
                 'framework' => $validated['framework'] ?? 'Node.js',
@@ -420,6 +421,8 @@ class ChallengeController extends Controller
         }
 
         if (!$aiSynthesized) {
+            $sanitizedDesc = preg_replace('/[\w\.-]+@[\w\.-]+\.\w+/', 'developer@example.internal', $validated['issue_description']);
+            $sanitizedDesc = preg_replace('/(ghp_[a-zA-Z0-9]{16,}|sk-[a-zA-Z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,}|AKIA[0-9A-Z]{16})/', '[REDACTED_SECRET_TOKEN]', $sanitizedDesc);
             $slugBase = basename(parse_url($validated['repo_url'], PHP_URL_PATH) ?: 'repo-defect');
             $aiSynthesized = [
                 'title' => 'BYOB: ' . ucwords(str_replace(['-', '_'], ' ', $slugBase)) . ' Issue',
@@ -427,20 +430,21 @@ class ChallengeController extends Controller
                 'difficulty' => $validated['difficulty'] ?? 'intermediate',
                 'category' => 'logic_state',
                 'framework' => $validated['framework'] ?? 'Node.js',
+                'sanitized_description' => $sanitizedDesc,
                 'bug_report' => [
                     'issue_title' => 'Defect imported from ' . $validated['repo_url'],
-                    'symptoms' => substr($validated['issue_description'], 0, 200),
-                    'reproduction_steps' => ['1. Trigger request', '2. Observe failure'],
-                    'expected_behavior' => 'Request succeeds cleanly',
-                    'actual_behavior' => 'Unhandled defect encountered',
+                    'symptoms' => substr($sanitizedDesc, 0, 200),
+                    'reproduction_steps' => ['1. Trigger handler with null/invalid payload', '2. Observe unhandled boundary failure'],
+                    'expected_behavior' => 'Handler validates payload boundaries and marks verified output',
+                    'actual_behavior' => 'Unhandled defect triggers invariant violation on malformed input',
                 ],
                 'repository_files' => [
-                    ['path' => 'src/handler.js', 'is_editable' => true, 'language' => 'javascript', 'content' => "function handle() { return true; }\nmodule.exports = { handle };"],
-                    ['path' => 'tests/runner.cjs', 'is_editable' => false, 'language' => 'javascript', 'content' => "const { handle } = require('../src/handler');\nconsole.log(JSON.stringify({ tests: [{ name: 'Sanity', status: 'passed', passed: true }] }));"],
+                    ['path' => 'src/handler.js', 'is_editable' => true, 'language' => 'javascript', 'content' => "function executeHandler(input) {\n  // Defect: missing null guard and verification flag\n  return { ...input };\n}\nmodule.exports = { executeHandler };\n"],
+                    ['path' => 'tests/runner.cjs', 'is_editable' => false, 'language' => 'javascript', 'content' => "const { executeHandler } = require('../src/handler');\nconst tests = [];\nfunction runTest(name, isHidden, fn) {\n  const s = Date.now();\n  try { fn(); tests.push({ name, is_hidden: isHidden, status: 'passed', passed: true, duration_ms: Date.now() - s }); }\n  catch (err) { tests.push({ name, is_hidden: isHidden, status: 'failed', passed: false, error: err.message, duration_ms: Date.now() - s }); }\n}\nrunTest('Returns verified payload for valid input', false, () => {\n  const res = executeHandler({ active: true });\n  if (!res || res.verified !== true) throw new Error('Expected verified=true');\n});\nrunTest('Handles null payload safely without throwing', true, () => {\n  const res = executeHandler(null);\n  if (res !== null) throw new Error('Expected null for null input');\n});\nconsole.log('BUGQUEST_REPORT_START');\nconsole.log(JSON.stringify({ tests }));\nconsole.log('BUGQUEST_REPORT_END');\n"],
                 ],
                 'entrypoint_test' => 'tests/runner.cjs',
                 'reference_patch' => [
-                    ['path' => 'src/handler.js', 'content' => "function handle() { return true; }\nmodule.exports = { handle };"],
+                    ['path' => 'src/handler.js', 'content' => "function executeHandler(input) {\n  if (!input || typeof input !== 'object') return null;\n  return { ...input, verified: true };\n}\nmodule.exports = { executeHandler };\n"],
                 ],
             ];
         }
@@ -455,7 +459,7 @@ class ChallengeController extends Controller
             'category' => $aiSynthesized['category'] ?? 'logic_state',
             'framework' => $aiSynthesized['framework'] ?? 'Node.js',
             'investigation_time_minutes' => 25,
-            'description' => $validated['issue_description'],
+            'description' => $aiSynthesized['sanitized_description'] ?? $validated['issue_description'],
             'bug_report' => $aiSynthesized['bug_report'],
             'repository_files' => $aiSynthesized['repository_files'],
             'entrypoint_test' => $aiSynthesized['entrypoint_test'],

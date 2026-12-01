@@ -29,9 +29,10 @@ class PostMortemController extends Controller
             ->firstOrFail();
 
         // Call AI Microservice for RCA Grading
+        $aiBaseUrl = rtrim(config('services.ai_coach.url', env('AI_SERVICE_URL', 'http://127.0.0.1:8001')), '/');
         $aiGrading = null;
         try {
-            $aiResponse = Http::timeout(5)->post('http://127.0.0.1:8001/post-mortem/grade', [
+            $aiResponse = Http::timeout(8)->post("{$aiBaseUrl}/api/v1/post-mortem/grade", [
                 'challenge_title' => $challenge->title,
                 'category' => $challenge->category,
                 'root_cause_analysis' => $validated['root_cause_analysis'],
@@ -48,14 +49,22 @@ class PostMortemController extends Controller
 
         // Fallback / deterministic heuristic evaluation if AI service response unavailable
         if (!$aiGrading || !isset($aiGrading['score'])) {
-            $rcaLen = strlen($validated['root_cause_analysis']);
-            $prevLen = strlen($validated['preventative_measures']);
-            
-            $rootCauseScore = min(35, 15 + (int)($rcaLen / 25));
-            $preventionScore = min(35, 15 + (int)($prevLen / 25));
-            $communicationScore = 25;
+            $rcaText = strtolower($validated['root_cause_analysis']);
+            $prevText = strtolower($validated['preventative_measures']);
+            $rcaLen = strlen($rcaText);
+            $prevLen = strlen($prevText);
 
-            $totalScore = $rootCauseScore + $preventionScore + $communicationScore;
+            $rcaKeywords = ['race', 'mutex', 'lock', 'invariant', 'state', 'null', 'memory', 'async', 'trigger', 'because', 'duplicate', 'overflow', 'boundary'];
+            $prevKeywords = ['test', 'regression', 'monitor', 'alert', 'assert', 'ci', 'atomic', 'idempotent', 'guard', 'mutex', 'lock', 'timeout'];
+
+            $rcaMatches = count(array_filter($rcaKeywords, fn($k) => str_contains($rcaText, $k)));
+            $prevMatches = count(array_filter($prevKeywords, fn($k) => str_contains($prevText, $k)));
+
+            $rootCauseScore = min(40, 20 + ($rcaLen > 60 ? 10 : 4) + min(10, $rcaMatches * 5));
+            $preventionScore = min(40, 20 + ($prevLen > 60 ? 10 : 4) + min(10, $prevMatches * 5));
+            $communicationScore = ($rcaLen + $prevLen) > 140 ? 20 : 15;
+
+            $totalScore = min(100, $rootCauseScore + $preventionScore + $communicationScore);
 
             $aiGrading = [
                 'score' => $totalScore,

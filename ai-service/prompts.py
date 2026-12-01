@@ -88,7 +88,15 @@ def format_user_prompt(req, retrieved_chunks: Optional[List[RetrievedChunk]] = N
     if retrieved_chunks:
         rag_section = "\n".join([f"- [{c.id} | score={c.score}] {c.snippet}" for c in retrieved_chunks])
 
+    resp_lang = getattr(req, "response_language", "en")
+    lang_directive = (
+        "Respond in natural, clear Bangla (বাংলা) for summary, explanation, and next_steps while keeping code identifiers and JSON keys in English."
+        if resp_lang == "bn"
+        else "Respond in clear, concise English."
+    )
+
     return f"""<coaching_request>
+  <response_language code="{resp_lang}">{lang_directive}</response_language>
   <challenge_context>
     Title: {req.challenge_title}
     Description: {req.challenge_description}

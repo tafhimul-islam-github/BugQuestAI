@@ -36,13 +36,15 @@ Route::get('/challenges/{slugOrId}', [ChallengeController::class, 'show']);
 // Public Read-Only Share Token Access (Consent Based)
 Route::get('/reports/shared/{shareToken}', [ReadinessReportController::class, 'getPublicSharedReport']);
 
-// Live Collaborative "Pair Debugging" Interview Mode (Accessible for both authenticated and guest interview rooms)
-Route::post('/interviews', [InterviewSessionController::class, 'store']);
+// Live Collaborative "Pair Debugging" Interview Mode (Room join, live sync & sandbox run accessible by shared room code; creation & evaluation require educator/admin)
 Route::get('/interviews/{sessionCode}', [InterviewSessionController::class, 'show']);
-Route::post('/interviews/{sessionCode}/evaluate', [InterviewSessionController::class, 'evaluate']);
+Route::middleware('throttle:180,1')->post('/interviews/{sessionCode}/sync', [InterviewSessionController::class, 'syncState']);
+Route::middleware('throttle:15,1')->post('/interviews/{sessionCode}/run', [InterviewSessionController::class, 'runSandbox']);
 
 // Authenticated Endpoints (enforce active account status)
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
+    // Live Interview Room Creation (Educator & Admin only)
+    Route::middleware('role:educator,admin')->post('/interviews', [InterviewSessionController::class, 'store']);
     // Current User & Profile
     Route::prefix('auth')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
@@ -67,6 +69,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/submissions', [SubmissionController::class, 'index']);
     Route::get('/submissions/{id}', [SubmissionController::class, 'show']);
     Route::post('/submissions/{id}/chaos-test', [SubmissionController::class, 'chaosTest']);
+
+    // Live Interview Evaluation (Authenticated interviewer / educator / admin only)
+    Route::post('/interviews/{sessionCode}/evaluate', [InterviewSessionController::class, 'evaluate']);
 
     // Incident Post-Mortem & RCA Studio
     Route::post('/challenges/{id}/post-mortem', [PostMortemController::class, 'store']);

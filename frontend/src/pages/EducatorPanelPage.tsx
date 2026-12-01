@@ -1013,6 +1013,26 @@ export const EducatorPanelPage: React.FC = () => {
                                   Submit for review
                                 </button>
                               )}
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    const res = await api.interviews.create({
+                                      challenge_id: c.id,
+                                      candidate_name: 'Candidate',
+                                    });
+                                    if (res.session?.session_code) {
+                                      window.location.href = `/interviews/${res.session.session_code}`;
+                                    }
+                                  } catch (err: any) {
+                                    showNotice('error', err.message || 'Could not start pair interview room.');
+                                  }
+                                }}
+                                title="Launch Pair Interview Room & Share Link"
+                                className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold flex items-center gap-1"
+                              >
+                                <Users className="w-3.5 h-3.5" />
+                                Pair Interview
+                              </button>
                               {c.availability_status === 'published' && (
                                 <Link
                                   to={`/challenge/${c.slug}`}

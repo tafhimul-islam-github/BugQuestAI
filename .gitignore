@@ -1,9 +1,19 @@
+# ============================================================================
+# BugQuest AI — Production & Hackathon Git Ignore Configuration
+# ============================================================================
+
 # Environment & Secrets
 .env
 .env.*
 !.env.example
+!backend/.env.example
+auth.json
+*.pem
+*.key
+.rnd
+*.rnd
 
-# Dependencies
+# Dependencies & Package Managers
 node_modules/
 vendor/
 __pycache__/
@@ -12,41 +22,88 @@ __pycache__/
 .venv/
 venv/
 ENV/
+env/
+.python-version
 
-# Build outputs
+# Compiled Frontend & Build Outputs
 dist/
 build/
 *.egg-info/
+frontend/dist/
+frontend/.vite/
+backend/public/assets/
+backend/public/build/
+backend/public/hot
+backend/public/index.html
+backend/public/storage
 
-# Logs & Cache
+# Logs, Databases & Runtime Cache
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
 .phpunit.result.cache
+.phpunit.cache/
 .pytest_cache/
 .coverage
 htmlcov/
+.mypy_cache/
+.ruff_cache/
+*.sqlite
+*.sqlite-journal
+*.db
 
-# OS & Editor
+# Laravel Storage & Framework Cache
+backend/bootstrap/cache/*.php
+backend/storage/*.key
+backend/storage/logs/*.log
+backend/storage/app/public/*
+backend/storage/app/private/*
+backend/storage/framework/cache/*
+backend/storage/framework/cache/data/*
+backend/storage/framework/sessions/*
+backend/storage/framework/testing/*
+backend/storage/framework/views/*
+!backend/storage/app/.gitignore
+!backend/storage/app/public/.gitignore
+!backend/storage/app/private/.gitignore
+!backend/storage/framework/.gitignore
+!backend/storage/framework/cache/.gitignore
+!backend/storage/framework/cache/data/.gitignore
+!backend/storage/framework/sessions/.gitignore
+!backend/storage/framework/testing/.gitignore
+!backend/storage/framework/views/.gitignore
+!backend/storage/logs/.gitignore
+
+# AI Assistants, Local Agent Configs & Scratch Files
+.agents/
+.agent/
+.claude/
+.cursor/
+.gemini/
+.antigravity/
+.windsurf/
+.aider*
+CLAUDE.md
+AGENTS.md
+
+# OS, Editor & Temporary Archives
 .DS_Store
 Thumbs.db
+Desktop.ini
 .idea/
 .vscode/
+.fleet/
+.nova/
+.zed/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+*.tmp
+*.bak
 *.zip
-# Laravel Storage & Cache
-backend/storage/*.key
-backend/storage/framework/cache/*
-backend/storage/framework/sessions/*
-backend/storage/framework/views/*
-!backend/storage/framework/cache/.gitignore
-!backend/storage/framework/sessions/.gitignore
-!backend/storage/framework/views/.gitignore
-/.agents/
-.rnd
-*.rnd
+*.tar.gz
+
