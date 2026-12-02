@@ -78,7 +78,7 @@ export const ChallengeLibraryPage: React.FC = () => {
   };
 
   return (
-    <PageReveal className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
+    <PageReveal className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200/90 pb-6">
         <div>
@@ -95,12 +95,8 @@ export const ChallengeLibraryPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Quick Stats Pill & BYOB Button */}
+        {/* BYOB Button */}
         <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
-          <div className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 shadow-xs">
-            <span className="text-blue-600 font-bold tabular-nums">{challenges.length}</span> quests ready
-          </div>
-
           {(user?.role === 'educator' || user?.role === 'admin') && (
             <button
               type="button"

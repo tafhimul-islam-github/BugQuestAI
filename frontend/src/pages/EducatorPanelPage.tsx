@@ -16,6 +16,7 @@ import {
 } from '../components/PanelBadges';
 import { DashboardShell, DashboardNavItem } from '../components/DashboardShell';
 import { ByobImportModal } from '../components/ByobImportModal';
+import { useToast } from '../context/ToastContext';
 import {
   LayoutDashboard,
   FileCode2,
@@ -24,8 +25,6 @@ import {
   Plus,
   Send,
   Cpu,
-  CheckCircle2,
-  AlertCircle,
   Edit3,
   Trash2,
   Search,
@@ -54,7 +53,7 @@ const DEFAULT_TEST_CASES: TestCaseDraft[] = [
 
 export const EducatorPanelPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<EducatorTab>('overview');
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const { toast } = useToast();
 
   // Overview state
   const [overview, setOverview] = useState<any>(null);
@@ -110,8 +109,7 @@ export const EducatorPanelPage: React.FC = () => {
   const [publishedCatalog, setPublishedCatalog] = useState<Array<{ id: number; title: string; difficulty: string }>>([]);
 
   const showNotice = (type: 'success' | 'error', text: string) => {
-    setNotice({ type, text });
-    window.setTimeout(() => setNotice(null), 5000);
+    toast[type](text);
   };
 
   const loadOverview = async () => {
@@ -484,19 +482,6 @@ export const EducatorPanelPage: React.FC = () => {
         </div>
       }
     >
-      {notice && (
-        <div
-          className={`mb-5 px-4 py-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-            notice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-700'
-          }`}
-        >
-          {notice.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-          <span>{notice.text}</span>
-        </div>
-      )}
-
       <div className="space-y-6">
           {/* TAB 1: OVERVIEW */}
           {activeTab === 'overview' && (

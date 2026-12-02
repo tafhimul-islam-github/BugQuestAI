@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useToast } from '../context/ToastContext';
 import { ShieldCheck, Plus, CheckCircle2, AlertCircle, Trash2, Cpu, Check, ArrowLeft } from 'lucide-react';
 
 export const AdminChallengePage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
+  const { toast } = useToast();
   const [title, setTitle] = useState('');
   const [difficulty, setDifficulty] = useState('beginner');
   const [category, setCategory] = useState('logic_state');
@@ -95,7 +97,7 @@ export const AdminChallengePage: React.FC<{ embedded?: boolean }> = ({ embedded 
       const res = await api.challenges.validateChallenge(createdChallengeId);
       setValidationResult(res);
     } catch (err: any) {
-      alert(err.message || 'Validation request failed');
+      toast.error(err.message || 'Validation request failed');
     } finally {
       setValidating(false);
     }

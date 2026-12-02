@@ -73,8 +73,8 @@ class SkillEvidenceSeeder extends Seeder
                 'consecutive_passes' => 2,
                 'hints_requested_count' => 1,
                 'diagnostic_history' => [
-                    ['date' => '2026-10-24', 'challenge' => 'two-sum-target-finder', 'result' => 'accepted'],
-                    ['date' => '2026-10-25', 'challenge' => 'missing-number-in-array', 'result' => 'accepted'],
+                    ['date' => '2026-10-24', 'challenge_slug' => 'two-sum-target-finder', 'result' => 'accepted', 'pass_ratio' => '3/3'],
+                    ['date' => '2026-10-25', 'challenge_slug' => 'missing-number-in-array', 'result' => 'accepted', 'pass_ratio' => '3/3'],
                 ],
                 'last_assessed_at' => now()->subDay(),
             ],
@@ -88,7 +88,7 @@ class SkillEvidenceSeeder extends Seeder
                 'consecutive_passes' => 2,
                 'hints_requested_count' => 0,
                 'diagnostic_history' => [
-                    ['date' => '2026-10-24', 'challenge' => 'two-sum-target-finder', 'result' => 'accepted'],
+                    ['date' => '2026-10-24', 'challenge_slug' => 'two-sum-target-finder', 'result' => 'accepted', 'pass_ratio' => '3/3'],
                 ],
                 'last_assessed_at' => now()->subHours(12),
             ],
@@ -102,7 +102,7 @@ class SkillEvidenceSeeder extends Seeder
                 'consecutive_passes' => 0,
                 'hints_requested_count' => 3,
                 'diagnostic_history' => [
-                    ['date' => '2026-10-25', 'challenge' => 'valid-palindrome-sanitizer', 'result' => 'wrong_answer'],
+                    ['date' => '2026-10-25', 'challenge_slug' => 'valid-palindrome-sanitizer', 'result' => 'wrong_answer', 'pass_ratio' => '1/3'],
                 ],
                 'last_assessed_at' => now()->subHours(6),
             ],

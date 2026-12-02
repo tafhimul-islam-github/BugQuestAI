@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { api } from '../api/client';
 import { CheckCircle2, User, Settings } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
   const { user, refreshUser } = useAuth();
+  const { toast } = useToast();
 
   const [name, setName] = useState(user?.name || '');
   const [targetRole, setTargetRole] = useState(user?.target_role || '');
@@ -25,16 +27,17 @@ export const SettingsPage: React.FC = () => {
       });
       await refreshUser();
       setSaved(true);
+      toast.success('Profile updated successfully.');
       setTimeout(() => setSaved(false), 3000);
     } catch (err: any) {
-      alert(err.message || 'Failed to update profile');
+      toast.error(err.message || 'Failed to update profile');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans selection:bg-blue-100 selection:text-blue-900">
+    <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans selection:bg-blue-100 selection:text-blue-900">
       <div className="border-b border-slate-200/90 pb-6">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-600">
