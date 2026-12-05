@@ -14,8 +14,6 @@ import {
   User as UserIcon,
   Menu,
   X,
-  ShieldCheck,
-  GraduationCap,
   Bell,
   CheckCheck,
   ChevronDown,
@@ -129,9 +127,9 @@ export const Navbar: React.FC = () => {
     { name: 'Challenges', path: '/challenges', icon: Terminal },
     { name: 'Docs', path: '/docs', icon: BookOpen },
     { name: 'Dashboard', path: '/dashboard', icon: Compass, authOnly: true },
-    { name: 'Skills & Evidence', path: '/skills', icon: BarChart3, authOnly: true },
-    { name: 'Learning Path', path: '/recommendations', icon: Sparkles, authOnly: true },
-    { name: 'Readiness Dossier', path: '/reports', icon: Award, authOnly: true },
+    { name: 'Skills & Evidence', path: '/skills', icon: BarChart3, authOnly: true, learnerOnly: true },
+    { name: 'Learning Path', path: '/recommendations', icon: Sparkles, authOnly: true, learnerOnly: true },
+    { name: 'Readiness Dossier', path: '/reports', icon: Award, authOnly: true, learnerOnly: true },
   ];
 
   const handleLogout = async () => {
@@ -197,6 +195,7 @@ export const Navbar: React.FC = () => {
 
             {navLinks.map((link) => {
               if (link.authOnly && !user) return null;
+              if (link.learnerOnly && user?.role !== 'learner') return null;
               const Icon = link.icon;
               const active = isActive(link.path);
               return (
@@ -219,34 +218,6 @@ export const Navbar: React.FC = () => {
                 </Link>
               );
             })}
-
-            {user?.role === 'educator' && (
-              <Link
-                to="/educator"
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                  location.pathname.startsWith('/educator')
-                    ? 'bg-teal-50 text-teal-800 border border-teal-200'
-                    : 'text-teal-700 hover:bg-teal-50/70'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5" />
-                Educator Portal
-              </Link>
-            )}
-
-            {user?.role === 'admin' && (
-              <Link
-                to="/admin"
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                  location.pathname.startsWith('/admin')
-                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                    : 'text-amber-700 hover:bg-amber-50/70'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Admin Console
-              </Link>
-            )}
           </nav>
 
           {/* User Status & Auth Buttons */}
@@ -471,6 +442,7 @@ export const Navbar: React.FC = () => {
             <div className="px-4 pt-2 pb-6 space-y-2">
               {navLinks.map((link) => {
                 if (link.authOnly && !user) return null;
+                if (link.learnerOnly && user?.role !== 'learner') return null;
                 const Icon = link.icon;
                 return (
                   <Link
@@ -488,27 +460,6 @@ export const Navbar: React.FC = () => {
                   </Link>
                 );
               })}
-
-              {user?.role === 'educator' && (
-                <Link
-                  to="/educator"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-teal-700 hover:bg-teal-50"
-                >
-                  <GraduationCap className="w-4 h-4 text-teal-600" />
-                  Educator Portal
-                </Link>
-              )}
-              {user?.role === 'admin' && (
-                <Link
-                  to="/admin"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-amber-700 hover:bg-amber-50"
-                >
-                  <ShieldCheck className="w-4 h-4 text-amber-600" />
-                  Admin Console
-                </Link>
-              )}
 
               {user ? (
                 <div className="pt-4 mt-2 border-t border-slate-100 space-y-2">

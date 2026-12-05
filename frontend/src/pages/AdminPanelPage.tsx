@@ -15,6 +15,7 @@ import {
   SeverityBadge,
 } from '../components/PanelBadges';
 import { DashboardShell, DashboardNavItem } from '../components/DashboardShell';
+import { useToast } from '../context/ToastContext';
 import { AdminChallengePage } from './AdminChallengePage';
 import {
   LayoutDashboard,
@@ -23,8 +24,6 @@ import {
   MessageSquareWarning,
   BarChart3,
   Settings2,
-  CheckCircle2,
-  AlertCircle,
   Search,
   Activity,
   History,
@@ -75,7 +74,7 @@ export const AdminPanelPage: React.FC = () => {
       navigate(pathMap[tab]);
     }
   };
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const { toast } = useToast();
 
   // Overview
   const [overview, setOverview] = useState<any>(null);
@@ -172,8 +171,7 @@ export const AdminPanelPage: React.FC = () => {
   };
 
   const showNotice = (type: 'success' | 'error', text: string) => {
-    setNotice({ type, text });
-    window.setTimeout(() => setNotice(null), 5000);
+    toast[type](text);
   };
 
   const loadOverview = async () => {
@@ -478,19 +476,6 @@ export const AdminPanelPage: React.FC = () => {
         </button>
       }
     >
-      {notice && (
-        <div
-          className={`mb-5 px-4 py-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-            notice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-700'
-          }`}
-        >
-          {notice.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-          <span>{notice.text}</span>
-        </div>
-      )}
-
       <div className="space-y-6">
           {/* TAB 1: OVERVIEW */}
           {activeTab === 'overview' && (

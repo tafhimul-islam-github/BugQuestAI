@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, ReadinessReport } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { 
   Award, 
   Share2, 
@@ -17,6 +18,7 @@ import {
 
 export const ReadinessReportPage: React.FC = () => {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [reports, setReports] = useState<ReadinessReport[]>([]);
   const [selectedReport, setSelectedReport] = useState<ReadinessReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,8 +58,9 @@ export const ReadinessReportPage: React.FC = () => {
       const res = await api.reports.generate();
       setReports([res.report, ...reports]);
       setSelectedReport(res.report);
+      toast.success('Readiness report generated.');
     } catch (err: any) {
-      alert(err.message || 'Failed to generate report');
+      toast.error(err.message || 'Failed to generate report');
     } finally {
       setGenerating(false);
     }
@@ -74,8 +77,9 @@ export const ReadinessReportPage: React.FC = () => {
 
       const fullUrl = `${window.location.origin}/report/shared/${res.share_token}`;
       setGeneratedShareUrl(fullUrl);
+      toast.success('Share link created.');
     } catch (err: any) {
-      alert(err.message || 'Failed to create share token');
+      toast.error(err.message || 'Failed to create share token');
     }
   };
 
@@ -83,10 +87,10 @@ export const ReadinessReportPage: React.FC = () => {
     if (!confirm('Are you sure you want to revoke this share link? Anyone with the link will immediately lose access.')) return;
     try {
       await api.reports.revokeShare(token);
-      alert('Share link has been revoked.');
+      toast.success('Share link has been revoked.');
       setGeneratedShareUrl(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to revoke token');
+      toast.error(err.message || 'Failed to revoke token');
     }
   };
 
@@ -100,14 +104,14 @@ export const ReadinessReportPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto px-4 py-12">
+      <div className="w-full max-w-5xl mx-auto px-4 py-12">
         <div className="h-64 bg-white rounded-2xl border border-slate-200 shadow-xs animate-pulse" />
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
+    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
       
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/90 pb-6">

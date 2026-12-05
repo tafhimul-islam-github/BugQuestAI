@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Volume2, VolumeX, Mic, Globe } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
 
 interface VoiceCoachControllerProps {
   currentHintText?: string;
@@ -16,6 +17,7 @@ export const VoiceCoachController: React.FC<VoiceCoachControllerProps> = ({
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const { toast } = useToast();
   const [internalLanguage, setInternalLanguage] = useState<'en' | 'bn'>('en');
   const [speechSupported, setSpeechSupported] = useState(true);
 
@@ -68,7 +70,7 @@ export const VoiceCoachController: React.FC<VoiceCoachControllerProps> = ({
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert('Speech Recognition is not supported by your current browser.');
+      toast.warning('Speech Recognition is not supported by your current browser.');
       return;
     }
 

@@ -139,9 +139,15 @@ export const TimeTravelDebugger: React.FC<TimeTravelDebuggerProps> = ({
         },
       ];
 
-  const [currentStepIdx, setCurrentStepIdx] = useState(frames.length - 1);
+  const [currentStepIdx, setCurrentStepIdx] = useState(0);
 
   const currentFrame = frames[currentStepIdx] || frames[0];
+
+  const handleJumpTo = (idx: number) => {
+    const clamped = Math.min(frames.length - 1, Math.max(0, idx));
+    setCurrentStepIdx(clamped);
+    if (onLineChange) onLineChange(frames[clamped].line, frames[clamped].file);
+  };
 
   const handleNext = () => {
     if (currentStepIdx < frames.length - 1) {
@@ -183,28 +189,56 @@ export const TimeTravelDebugger: React.FC<TimeTravelDebuggerProps> = ({
         </div>
 
         {/* Step Navigation Controls */}
-        <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
-          <button
-            onClick={handleReset}
-            className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            title="Reset to initial frame"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handlePrev}
-            disabled={currentStepIdx === 0}
-            className="px-2 py-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 transition-colors flex items-center gap-1 font-bold text-[11px]"
-          >
-            <SkipBack className="w-3 h-3" /> Step Back
-          </button>
-          <button
-            onClick={handleNext}
-            disabled={currentStepIdx === frames.length - 1}
-            className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-30 transition-colors flex items-center gap-1 font-bold text-[11px]"
-          >
-            Step Next <SkipForward className="w-3 h-3" />
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            {frames.map((frame, idx) => {
+              const isActive = idx === currentStepIdx;
+              const isBug = Boolean(frame.is_bug_trigger);
+              return (
+                <button
+                  key={frame.step}
+                  type="button"
+                  onClick={() => handleJumpTo(idx)}
+                  title={`Jump to Frame ${frame.step}: ${frame.file}#L${frame.line}`}
+                  className={`w-6 h-6 rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                    isActive
+                      ? isBug
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-blue-600 text-white'
+                      : isBug
+                      ? 'text-rose-400 hover:bg-rose-500/20'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  {frame.step}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <button
+              onClick={handleReset}
+              className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              title="Reset to Frame 1"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={handlePrev}
+              disabled={currentStepIdx === 0}
+              className="px-2 py-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 transition-colors flex items-center gap-1 font-bold text-[11px] cursor-pointer disabled:cursor-not-allowed"
+            >
+              <SkipBack className="w-3 h-3" /> Step Back
+            </button>
+            <button
+              onClick={handleNext}
+              disabled={currentStepIdx === frames.length - 1}
+              className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-30 transition-colors flex items-center gap-1 font-bold text-[11px] cursor-pointer disabled:cursor-not-allowed"
+            >
+              Step Next <SkipForward className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       </div>
 

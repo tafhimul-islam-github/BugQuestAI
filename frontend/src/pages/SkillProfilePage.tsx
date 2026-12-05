@@ -30,7 +30,7 @@ export const SkillProfilePage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto px-4 py-12">
+      <div className="w-full max-w-7xl mx-auto px-4 py-12">
         <div className="space-y-4 animate-pulse">
           <div className="h-12 w-64 bg-white rounded-2xl border border-slate-200" />
           <div className="h-64 bg-white rounded-2xl border border-slate-200" />
@@ -46,7 +46,7 @@ export const SkillProfilePage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
+    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
       
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200/90 pb-6">
@@ -163,11 +163,14 @@ export const SkillProfilePage: React.FC = () => {
                       Recent Verified Attempts:
                     </span>
                     <div className="space-y-1">
-                      {skill.diagnostic_history.slice(-3).map((hist, idx) => (
-                        <div key={idx} className="flex items-center justify-between text-xs font-mono text-slate-700 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200/70">
-                          <span className="truncate max-w-[140px] text-slate-800 font-medium">{hist.challenge_slug}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-500">{hist.pass_ratio}</span>
+                      {skill.diagnostic_history.slice(-3).map((hist, idx) => {
+                        const attemptLabel = hist.challenge_slug || (hist as any).challenge || 'Verified attempt';
+                        const attemptMeta = hist.pass_ratio || (hist as any).date;
+                        return (
+                        <div key={idx} className="flex items-center justify-between gap-2 text-xs font-mono text-slate-700 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200/70">
+                          <span className="truncate min-w-0 flex-1 text-slate-800 font-medium" title={attemptLabel}>{attemptLabel}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {attemptMeta && <span className="text-slate-500">{attemptMeta}</span>}
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                               hist.result === 'accepted' ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-rose-700 bg-rose-50 border border-rose-200'
                             }`}>
@@ -175,7 +178,8 @@ export const SkillProfilePage: React.FC = () => {
                             </span>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}

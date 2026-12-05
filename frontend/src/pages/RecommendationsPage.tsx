@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, RecommendationItem } from '../api/client';
+import { useToast } from '../context/ToastContext';
 import { 
   ArrowRight, 
   CheckCircle2, 
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 
 export const RecommendationsPage: React.FC = () => {
+  const { toast } = useToast();
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,13 +36,13 @@ export const RecommendationsPage: React.FC = () => {
       await api.learning.dismissRecommendation(id);
       setRecommendations((prev) => prev.filter((r) => r.id !== id));
     } catch (err: any) {
-      alert(err.message || 'Failed to dismiss recommendation');
+      toast.error(err.message || 'Failed to dismiss recommendation');
     }
   };
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto px-4 py-12">
+      <div className="w-full max-w-5xl mx-auto px-4 py-12">
         <div className="space-y-4 animate-pulse">
           <div className="h-10 w-48 bg-white rounded-2xl border border-slate-200" />
           <div className="h-32 bg-white rounded-2xl border border-slate-200" />
@@ -51,7 +53,7 @@ export const RecommendationsPage: React.FC = () => {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
+    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 font-sans">
       
       {/* Header */}
       <div className="border-b border-slate-200/90 pb-6">

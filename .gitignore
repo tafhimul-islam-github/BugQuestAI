@@ -107,3 +107,10 @@ Desktop.ini
 *.zip
 *.tar.gz
 
+# Brag Video Output & Generators
+brag-output/
+sample_frames/
+browser_slide7.jpg
+build_180s_12slides.py
+generate-brag-180s.mjs
+

@@ -3,6 +3,7 @@ import { useParams, Link, useLocation, useNavigate } from 'react-router-dom';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import confetti from 'canvas-confetti';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import {
   api,
   Challenge,
@@ -79,6 +80,7 @@ export const CodingWorkspacePage: React.FC = () => {
     });
   };
 
+  const { toast } = useToast();
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +100,13 @@ export const CodingWorkspacePage: React.FC = () => {
   const [leftTab, setLeftTab] = useState<LeftTab>('report');
   const [bottomTab, setBottomTab] = useState<BottomTab>('results');
   const [consoleCollapsed, setConsoleCollapsed] = useState(false);
+
+  // Resizable Split Pane State
+  const [leftPanePct, setLeftPanePct] = useState(42);
+  const [bottomDrawerPct, setBottomDrawerPct] = useState(38);
+  const [activeDrag, setActiveDrag] = useState<'horizontal' | 'vertical' | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const rightPaneRef = useRef<HTMLDivElement>(null);
 
   // Submissions History State (User's own + Community)
   const [userSubmissions, setUserSubmissions] = useState<Submission[]>([]);
@@ -144,6 +153,46 @@ export const CodingWorkspacePage: React.FC = () => {
     window.addEventListener('blur', handleWindowBlur);
     return () => window.removeEventListener('blur', handleWindowBlur);
   }, []);
+
+  useEffect(() => {
+    if (!activeDrag) return;
+
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = activeDrag === 'horizontal' ? 'col-resize' : 'row-resize';
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (activeDrag === 'horizontal' && splitContainerRef.current) {
+        const rect = splitContainerRef.current.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const nextPct = ((e.clientX - rect.left) / rect.width) * 100;
+        setLeftPanePct(Math.min(72, Math.max(22, nextPct)));
+      } else if (activeDrag === 'vertical' && rightPaneRef.current) {
+        const rect = rightPaneRef.current.getBoundingClientRect();
+        if (rect.height <= 0) return;
+        const nextPct = ((rect.bottom - e.clientY) / rect.height) * 100;
+        setConsoleCollapsed(false);
+        setBottomDrawerPct(Math.min(75, Math.max(15, nextPct)));
+      }
+    };
+
+    const handlePointerUp = () => {
+      setActiveDrag(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+
+    return () => {
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [activeDrag]);
 
   // Helper to apply a submission's code/files into the workspace
   const applySubmissionToWorkspace = (
@@ -468,7 +517,7 @@ export const CodingWorkspacePage: React.FC = () => {
         });
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to submit solution');
+      toast.error(err.message || 'Failed to submit solution');
     } finally {
       setSubmitting(false);
     }
@@ -693,7 +742,7 @@ export const CodingWorkspacePage: React.FC = () => {
                   }
                 } catch (err: any) {
                   console.error('Failed to create interview session', err);
-                  alert('Could not start pair interview session: ' + (err?.message || 'Server error'));
+                  toast.error('Could not start pair interview session: ' + (err?.message || 'Server error'));
                 }
               }}
               title="Open Collaborative Pair Interview Room (Educator / Admin Only)"
@@ -740,9 +789,17 @@ export const CodingWorkspacePage: React.FC = () => {
       </div>
 
       {/* Main Split Workbench */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden">
+      <div
+        ref={splitContainerRef}
+        style={{ '--left-pane-width': `${leftPanePct}%` } as React.CSSProperties}
+        className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden"
+      >
         {/* LEFT PANE: Problem Specs, My Submissions (with Code), Community Submissions, Evidence, Editorial */}
-        <div className="lg:col-span-5 border-r border-slate-200 flex flex-col bg-white min-h-0 overflow-hidden select-text">
+        <div
+          className={`w-full lg:w-[var(--left-pane-width)] lg:shrink-0 border-b lg:border-b-0 border-slate-200 flex flex-col bg-white min-h-0 overflow-hidden select-text ${
+            activeDrag ? 'pointer-events-none' : ''
+          }`}
+        >
           {/* Left Navigation Tabs */}
           <div className="flex items-center gap-0.5 px-2 pt-1.5 border-b border-slate-200 bg-slate-50 shrink-0 overflow-x-auto">
             <button
@@ -1352,8 +1409,35 @@ export const CodingWorkspacePage: React.FC = () => {
           </div>
         </div>
 
+        {/* Vertical Resizer Handle (Desktop) */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize problem and editor panes"
+          title="Drag to resize • Double-click to reset"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setActiveDrag('horizontal');
+          }}
+          onDoubleClick={() => setLeftPanePct(42)}
+          className={`hidden lg:flex w-1.5 cursor-col-resize items-center justify-center shrink-0 select-none group transition-colors z-20 ${
+            activeDrag === 'horizontal' ? 'bg-blue-500' : 'bg-slate-200 hover:bg-blue-400'
+          }`}
+        >
+          <div
+            className={`w-0.5 h-8 rounded-full transition-colors ${
+              activeDrag === 'horizontal' ? 'bg-white' : 'bg-slate-400 group-hover:bg-white'
+            }`}
+          />
+        </div>
+
         {/* RIGHT PANE: File Explorer + Monaco Code Editor + Execution & AI Coach Console */}
-        <div className="lg:col-span-7 flex flex-col min-h-0 overflow-hidden bg-slate-900">
+        <div
+          ref={rightPaneRef}
+          className={`flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden bg-slate-900 ${
+            activeDrag ? 'pointer-events-none' : ''
+          }`}
+        >
           {/* Top Editor Split Area */}
           <div className="flex-1 flex min-h-0 overflow-hidden">
             {/* File Explorer Sidebar (shown when repository has multiple files) */}
@@ -1542,10 +1626,37 @@ export const CodingWorkspacePage: React.FC = () => {
               </button>
             </div>
           ) : (
+          <>
+          {/* Horizontal Resizer Handle */}
           <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize editor and console drawer"
+            title="Drag to resize • Double-click to reset"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              setActiveDrag('vertical');
+            }}
+            onDoubleClick={() => {
+              setConsoleCollapsed(false);
+              setBottomDrawerPct(38);
+            }}
+            className={`h-1.5 cursor-row-resize flex items-center justify-center shrink-0 select-none group transition-colors z-20 border-t border-slate-700/60 ${
+              activeDrag === 'vertical' ? 'bg-blue-500' : 'bg-slate-200 hover:bg-blue-400'
+            }`}
+          >
+            <div
+              className={`h-0.5 w-10 rounded-full transition-colors ${
+                activeDrag === 'vertical' ? 'bg-white' : 'bg-slate-400 group-hover:bg-white'
+              }`}
+            />
+          </div>
+
+          <div
+            style={{ height: consoleCollapsed ? '40px' : `${bottomDrawerPct}%` }}
             className={`${
-              consoleCollapsed ? 'h-10' : 'h-[38%]'
-            } border-t border-slate-200 flex flex-col bg-white transition-all duration-150 shrink-0 min-h-0 overflow-hidden select-text`}
+              activeDrag === 'vertical' ? '' : 'transition-[height] duration-150'
+            } border-t border-slate-200 flex flex-col bg-white shrink-0 min-h-0 overflow-hidden select-text`}
           >
             {/* Console Header Bar */}
             <div className="h-10 px-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
@@ -1934,6 +2045,7 @@ export const CodingWorkspacePage: React.FC = () => {
               </div>
             )}
           </div>
+          </>
           )}
         </div>
       </div>
