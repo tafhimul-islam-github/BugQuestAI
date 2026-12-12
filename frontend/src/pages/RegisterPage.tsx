@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { BrandLogo } from '../components/BrandLogo';
+import { SocialAuthButtons } from '../components/SocialAuthButtons';
 import { AuthShowcaseVector } from '../components/VectorIllustrations';
 import { PageReveal } from '../components/MotionPrimitives';
 import { Lock, Mail, User as UserIcon, Briefcase, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -117,6 +118,8 @@ export const RegisterPage: React.FC = () => {
                 <span>{error}</span>
               </div>
             )}
+
+            <SocialAuthButtons disabled={loading} />
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -99,7 +100,7 @@ class User extends Authenticatable
         return $this->hasMany(Classroom::class, 'educator_id');
     }
 
-    public function enrolledClassrooms(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function enrolledClassrooms(): BelongsToMany
     {
         return $this->belongsToMany(Classroom::class, 'classroom_learner', 'learner_id', 'classroom_id')
             ->withPivot('enrolled_at');
@@ -108,5 +109,10 @@ class User extends Authenticatable
     public function panelNotifications(): HasMany
     {
         return $this->hasMany(PanelNotification::class);
+    }
+
+    public function socialAccounts(): HasMany
+    {
+        return $this->hasMany(SocialAccount::class);
     }
 }

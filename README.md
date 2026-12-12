@@ -92,6 +92,53 @@ npm run dev
 ```
 Open [http://localhost:5173](http://localhost:5173) (and explore `/docs` for the live technical whitepaper).
 
+### Google and GitHub sign-in
+
+The login and registration pages support OAuth sign-in. New social accounts are created as learners. A provider identity is linked to an existing account only when the provider supplies a verified matching email. Password login remains available.
+
+Each clone or deployment must use OAuth credentials owned by its operator. The repository intentionally contains no shared client secrets; OAuth will remain unavailable until each provider is configured.
+
+#### Local development
+
+1. Create OAuth credentials in Google Cloud Console and GitHub Developer Settings. Register these callback URLs:
+   - Google: `http://localhost:8000/api/auth/google/callback`
+   - GitHub: `http://localhost:8000/api/auth/github/callback`
+2. Put the client IDs and secrets in `backend/.env` (never in frontend variables or source control):
+   ```dotenv
+   FRONTEND_URL=http://localhost:5173
+   GOOGLE_CLIENT_ID=your-google-client-id
+   GOOGLE_CLIENT_SECRET=your-google-client-secret
+   GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback
+   GITHUB_CLIENT_ID=your-github-client-id
+   GITHUB_CLIENT_SECRET=your-github-client-secret
+   GITHUB_REDIRECT_URI=http://localhost:8000/api/auth/github/callback
+   ```
+   GitHub OAuth requests the `read:user` and `user:email` scopes so it can use a verified email address.
+3. Run database migrations and clear cached Laravel configuration:
+   ```bash
+   cd backend
+   php artisan migrate
+   php artisan config:clear
+   ```
+4. Open the frontend at `http://localhost:5173`. Keep the hostname consistent across the frontend and callback URLs (`localhost` vs `127.0.0.1`), because OAuth state is validated using the backend session cookie.
+
+#### Production deployment
+
+Use your deployment's HTTPS application URL consistently. With the recommended same-origin deployment (frontend served at the domain and `/api` reverse-proxied to Laravel), configure the provider callback URLs and backend `backend/.env` like this:
+
+```dotenv
+APP_URL=https://app.example.com
+FRONTEND_URL=https://app.example.com
+GOOGLE_REDIRECT_URI=https://app.example.com/api/auth/google/callback
+GITHUB_REDIRECT_URI=https://app.example.com/api/auth/github/callback
+```
+
+Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET` from OAuth applications owned by the deployment operator. Register each exact HTTPS callback URL in the corresponding provider console, keep all secrets server-side, then run `php artisan migrate --force` and `php artisan config:cache` in the backend deployment. Local and production callback URLs can coexist in a provider application only if that provider's console explicitly lists both; the URL sent by the app must exactly match one of them.
+
+The OAuth code is environment-configured, so another person can clone the repository, install dependencies, create their own provider applications, and configure their own `.env`. The same-origin `/api` proxy must be available in production, as it is in the Vite development server.
+
+Provider links are stored in the separate `social_accounts` table, and provider access tokens are not saved. The OAuth change is kept on its own Git branch so it can be removed with `git revert <oauth-commit>` or by returning to the previous branch. Before rolling back the database migration, decide how to handle social-only accounts: those accounts have generated passwords and will need a password recovery or migration plan to retain access.
+
 ### Option B: Docker Compose
 ```bash
 cp .env.example .env
