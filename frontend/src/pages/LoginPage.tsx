@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { BrandLogo } from '../components/BrandLogo';
+import { SocialAuthButtons } from '../components/SocialAuthButtons';
 import { AuthShowcaseVector } from '../components/VectorIllustrations';
 import { PageReveal } from '../components/MotionPrimitives';
 import { Lock, Mail, ArrowRight, AlertCircle, Sparkles, Info, CheckCircle2 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, loginWithOAuthToken } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectState = (location.state as { from?: string; message?: string } | null) || null;
+  const processedOAuthToken = useRef<string | null>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,6 +25,44 @@ export const LoginPage: React.FC = () => {
     if (role === 'educator') return '/educator';
     return '/dashboard';
   };
+
+  useEffect(() => {
+    const oauthError = new URLSearchParams(location.search).get('oauth_error');
+    if (!oauthError) return;
+
+    const messages: Record<string, string> = {
+      provider_not_configured: 'Social login is not configured yet. Add the provider credentials to the backend .env file.',
+      cancelled: 'Social sign-in was cancelled.',
+      email_not_verified: 'A verified email address is required to create or link your account.',
+      account_suspended: 'Your account has been suspended. Please contact an administrator.',
+      oauth_failed: 'Social sign-in could not be completed. Please try again.',
+    };
+
+    setError(messages[oauthError] || messages.oauth_failed);
+    navigate(
+      { pathname: location.pathname, search: '', hash: location.hash },
+      { replace: true, state: location.state }
+    );
+  }, [location.hash, location.pathname, location.search, location.state, navigate]);
+
+  useEffect(() => {
+    const oauthToken = new URLSearchParams(location.hash.slice(1)).get('oauth_token');
+    if (!oauthToken || processedOAuthToken.current === oauthToken) return;
+
+    processedOAuthToken.current = oauthToken;
+    window.history.replaceState(
+      window.history.state,
+      document.title,
+      `${location.pathname}${location.search}`
+    );
+    setError(null);
+    setLoading(true);
+
+    loginWithOAuthToken(oauthToken)
+      .then((signedInUser) => navigate(resolveDestination(signedInUser.role), { replace: true }))
+      .catch((err: Error) => setError(err.message || 'Social sign-in failed. Please try again.'))
+      .finally(() => setLoading(false));
+  }, [location.hash, location.pathname, location.search, loginWithOAuthToken, navigate, resolveDestination]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,6 +213,8 @@ export const LoginPage: React.FC = () => {
                 <span>{error}</span>
               </div>
             )}
+
+            <SocialAuthButtons disabled={loading} />
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>

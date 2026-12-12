@@ -6,6 +6,7 @@ interface AuthContextType {
   token: string | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
+  loginWithOAuthToken: (token: string) => Promise<User>;
   register: (data: { name: string; email: string; password: string; role?: string; target_role?: string }) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -51,6 +52,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.user;
   };
 
+  const loginWithOAuthToken = async (oauthToken: string): Promise<User> => {
+    localStorage.setItem('bugquest_token', oauthToken);
+    setToken(oauthToken);
+
+    try {
+      const res = await api.auth.me();
+      setUser(res.user);
+      return res.user;
+    } catch (error) {
+      localStorage.removeItem('bugquest_token');
+      setToken(null);
+      setUser(null);
+      throw error;
+    }
+  };
+
   const register = async (data: { name: string; email: string; password: string; role?: string; target_role?: string }) => {
     const res = await api.auth.register(data);
     localStorage.setItem('bugquest_token', res.token);
@@ -74,7 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, loading, login, loginWithOAuthToken, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

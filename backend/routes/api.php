@@ -11,6 +11,7 @@ use App\Http\Controllers\InterviewSessionController;
 use App\Http\Controllers\LearningController;
 use App\Http\Controllers\PostMortemController;
 use App\Http\Controllers\ReadinessReportController;
+use App\Http\Controllers\SocialAuthController;
 use App\Http\Controllers\SubmissionController;
 use Illuminate\Support\Facades\Route;
 
@@ -27,6 +28,13 @@ Route::get('/health', [HealthController::class, 'check']);
 Route::prefix('auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
+});
+
+Route::middleware('web')->prefix('auth')->group(function () {
+    Route::get('/{provider}/redirect', [SocialAuthController::class, 'redirect'])
+        ->whereIn('provider', ['google', 'github']);
+    Route::get('/{provider}/callback', [SocialAuthController::class, 'callback'])
+        ->whereIn('provider', ['google', 'github']);
 });
 
 // Challenges (Public with optional user context for completion status)
