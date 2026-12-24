@@ -21,6 +21,7 @@ import {
 import { api, Challenge } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { executeInClientWorker } from '../services/wasmEngine';
+import { copyTextToClipboard } from '../services/clipboard';
 
 interface SandboxRunOutput {
   status: string;
@@ -626,11 +627,13 @@ export const LiveInterviewPage: React.FC = () => {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     const candidateUrl = `${window.location.origin}/interviews/${sessionCode}?mode=candidate`;
-    navigator.clipboard.writeText(candidateUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const ok = await copyTextToClipboard(candidateUrl);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const handleRunSandbox = async () => {

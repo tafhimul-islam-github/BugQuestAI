@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, ReadinessReport } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { copyTextToClipboard } from '../services/clipboard';
 import { 
   Award, 
   Share2, 
@@ -94,11 +95,14 @@ export const ReadinessReportPage: React.FC = () => {
     }
   };
 
-  const handleCopyUrl = () => {
-    if (generatedShareUrl) {
-      navigator.clipboard.writeText(generatedShareUrl);
+  const handleCopyUrl = async () => {
+    if (!generatedShareUrl) return;
+    const ok = await copyTextToClipboard(generatedShareUrl);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } else {
+      toast.error('Failed to copy link to clipboard.');
     }
   };
 
