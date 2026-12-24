@@ -150,6 +150,7 @@ class CodeJudgeService
 
             $timeoutSeconds = max(2, (int)($challenge->time_limit_ms / 1000));
             $process = new Process($cmd, $tempDir);
+            $process->setEnv($this->buildSubprocessEnv());
             $process->setTimeout($timeoutSeconds);
             $process->setIdleTimeout($timeoutSeconds);
 
@@ -393,10 +394,10 @@ class CodeJudgeService
                 }
 
                 $process = new Process($cmd);
-                $process->setEnv([
+                $process->setEnv($this->buildSubprocessEnv([
                     'BUGQUEST_STDIN' => $tc->input,
                     'BUGQUEST_INPUT_FILE' => $inputFilePath,
-                ]);
+                ]));
                 $process->setInput($tc->input);
                 $process->setTimeout($challenge->time_limit_ms / 1000);
                 $process->setIdleTimeout($challenge->time_limit_ms / 1000);
@@ -501,6 +502,28 @@ class CodeJudgeService
             'public_test_results' => $publicResults,
             'judge_provider' => 'isolated_sandbox',
         ];
+    }
+
+    /**
+     * Build subprocess environment variables, preserving essential Windows OS variables
+     * that Symfony Process::getDefaultEnv() drops under PHP's built-in server.
+     */
+    protected function buildSubprocessEnv(array $extra = []): array
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            foreach (['SystemRoot', 'WINDIR', 'SystemDrive', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'ComSpec'] as $key) {
+                $val = getenv($key);
+                if ($val !== false && $val !== '') {
+                    $extra[$key] = $val;
+                }
+            }
+
+            if (!isset($extra['SystemRoot'])) {
+                $extra['SystemRoot'] = $_SERVER['SystemRoot'] ?? $_ENV['SystemRoot'] ?? 'C:\\Windows';
+            }
+        }
+
+        return $extra;
     }
 
     /**

@@ -168,12 +168,15 @@ export const LiveInterviewPage: React.FC = () => {
               res.session.challenge.repository_files[0];
             defaultFile = firstEditable.path;
           } else if (res.session.challenge?.starter_code) {
-            const starter =
-              res.session.challenge.starter_code.javascript ||
-              res.session.challenge.starter_code.python ||
-              '';
-            initialMap = { 'solution.js': starter };
-            defaultFile = 'solution.js';
+            const jsStarter = res.session.challenge.starter_code.javascript;
+            const pyStarter = res.session.challenge.starter_code.python;
+            if (jsStarter) {
+              initialMap = { 'solution.js': jsStarter };
+              defaultFile = 'solution.js';
+            } else {
+              initialMap = { 'solution.py': pyStarter || '' };
+              defaultFile = 'solution.py';
+            }
           }
 
           // Hydrate from live_sync if candidate has already started writing or triggered events
@@ -635,7 +638,12 @@ export const LiveInterviewPage: React.FC = () => {
     setRunningTests(true);
     try {
       const modifiedFiles = Object.entries(filesMap).map(([path, content]) => ({ path, content }));
-      const isPython = activeFile.endsWith('.py') || challenge.framework?.toLowerCase().includes('python');
+      const isJsFile = /\.(c?m?[jt]sx?)$/i.test(activeFile);
+      const isPython =
+        activeFile.endsWith('.py') ||
+        (!isJsFile &&
+          Boolean(challenge.framework?.toLowerCase().includes('python')) &&
+          !challenge.framework?.toLowerCase().includes('node'));
       const res = await api.interviews.run(sessionCode, {
         language: isPython ? 'python' : 'javascript',
         code: filesMap[activeFile] || '',
