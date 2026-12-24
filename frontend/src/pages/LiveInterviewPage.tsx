@@ -94,7 +94,10 @@ export const LiveInterviewPage: React.FC = () => {
   const [candidateFocusState, setCandidateFocusState] = useState<'focused' | 'tab_hidden' | 'window_blurred'>('focused');
   const [latestCodePreview, setLatestCodePreview] = useState<string>('');
   const [proctoringEvents, setProctoringEvents] = useState<ProctoringEvent[]>([]);
-  const [proctoringBanner, setProctoringBanner] = useState<string | null>(null);
+  const [proctoringBanner, setProctoringBanner] = useState<{
+    message: string;
+    variant: 'success' | 'info' | 'danger';
+  } | null>(null);
   const [logFilter, setLogFilter] = useState<'all' | 'violations' | 'activity'>('all');
   const [candidateRulesAccepted, setCandidateRulesAccepted] = useState(false);
 
@@ -363,9 +366,21 @@ export const LiveInterviewPage: React.FC = () => {
           const newest = sync.proctoring_events[0];
           if (newest && newest.id !== lastSeenEventIdRef.current) {
             lastSeenEventIdRef.current = newest.id;
-            setProctoringBanner(
-              `[${newest.timestamp}] ${newest.type.replace(/_/g, ' ')}: ${newest.message}`
-            );
+            const isAcceptedRun =
+              newest.type === 'SANDBOX_EXECUTED' &&
+              (newest.message?.includes('[ACCEPTED]') ||
+                sync.last_run_result?.status === 'accepted');
+            const isViolationEvent =
+              newest.type === 'TAB_SWITCH' ||
+              newest.type === 'CLIPBOARD_BLOCKED' ||
+              newest.type === 'CONTEXT_MENU_BLOCKED' ||
+              newest.type === 'DEVTOOLS_BLOCKED' ||
+              (newest.type === 'SANDBOX_EXECUTED' && !isAcceptedRun);
+
+            setProctoringBanner({
+              message: `[${newest.timestamp}] ${newest.type.replace(/_/g, ' ')}: ${newest.message}`,
+              variant: isAcceptedRun ? 'success' : isViolationEvent ? 'danger' : 'info',
+            });
             if (bannerTimeoutRef.current) {
               window.clearTimeout(bannerTimeoutRef.current);
             }
@@ -797,17 +812,37 @@ export const LiveInterviewPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Live Proctoring Violation Banner (Visible ONLY in Reviewer / Interviewer Panel) */}
+      {/* Live Proctoring & Sandbox Activity Banner (Visible ONLY in Reviewer / Interviewer Panel) */}
       {proctoringBanner && isInterviewer && (
         <div
           role="alert"
-          className="px-4 py-2 bg-rose-950 border-b border-rose-800 text-rose-200 text-xs font-mono flex items-center justify-between shrink-0"
+          className={`px-4 py-2 border-b text-xs font-mono flex items-center justify-between shrink-0 ${
+            proctoringBanner.variant === 'success'
+              ? 'bg-emerald-950 border-emerald-800 text-emerald-200'
+              : proctoringBanner.variant === 'info'
+              ? 'bg-slate-900 border-slate-700 text-slate-200'
+              : 'bg-rose-950 border-rose-800 text-rose-200'
+          }`}
         >
           <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>{proctoringBanner}</span>
+            {proctoringBanner.variant === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : proctoringBanner.variant === 'info' ? (
+              <Terminal className="w-4 h-4 text-blue-400 shrink-0" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            )}
+            <span>{proctoringBanner.message}</span>
           </div>
-          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-rose-900 text-rose-200 font-bold">
+          <span
+            className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-bold ${
+              proctoringBanner.variant === 'success'
+                ? 'bg-emerald-900 text-emerald-200'
+                : proctoringBanner.variant === 'info'
+                ? 'bg-slate-800 text-slate-200'
+                : 'bg-rose-900 text-rose-200'
+            }`}
+          >
             Tab Switches: {tabSwitchCount} &bull; Clipboard Blocked: {clipboardAttemptCount}
           </span>
         </div>
@@ -1185,6 +1220,10 @@ export const LiveInterviewPage: React.FC = () => {
                       return true;
                     })
                     .map((ev) => {
+                      const isAcceptedSandbox =
+                        ev.type === 'SANDBOX_EXECUTED' && ev.message?.includes('[ACCEPTED]');
+                      const isFailedSandbox =
+                        ev.type === 'SANDBOX_EXECUTED' && !isAcceptedSandbox;
                       const isViolation =
                         ev.type === 'TAB_SWITCH' ||
                         ev.type === 'CLIPBOARD_BLOCKED' ||
@@ -1194,7 +1233,9 @@ export const LiveInterviewPage: React.FC = () => {
                         <div
                           key={ev.id}
                           className={`p-2.5 rounded-lg border space-y-1 ${
-                            isViolation
+                            isAcceptedSandbox
+                              ? 'bg-emerald-950/50 border-emerald-900/70 text-emerald-200'
+                              : isViolation || isFailedSandbox
                               ? 'bg-rose-950/50 border-rose-900/70 text-rose-200'
                               : 'bg-slate-900/90 border-slate-800 text-slate-200'
                           }`}
@@ -1203,7 +1244,7 @@ export const LiveInterviewPage: React.FC = () => {
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={`px-1.5 py-0.5 rounded font-bold ${
-                                  isViolation
+                                  isViolation || isFailedSandbox
                                     ? 'bg-rose-900/80 text-rose-200'
                                     : ev.type === 'CODE_UPDATED'
                                     ? 'bg-blue-950 text-blue-300 border border-blue-800'
