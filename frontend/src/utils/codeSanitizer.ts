@@ -36,7 +36,7 @@ export function stripBugComments(code: string): string {
     inBugCommentBlock = false;
 
     const cleanedLine = line
-      .replace(/\s+(?:\/\/|#)\s*(?:BUG\s*:|BUGGY\b).*$/i, '')
+      .replace(/\s+(?:\/\/|#)\s*(?:BUG\s*:|BUGGY\b|Double deduction!?).*$/i, '')
       .replace(/\s*\(THE BUG\)/gi, '');
 
     result.push(cleanedLine.trimEnd());

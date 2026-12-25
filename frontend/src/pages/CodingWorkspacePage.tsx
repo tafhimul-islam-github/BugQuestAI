@@ -225,7 +225,7 @@ export const CodingWorkspacePage: React.FC = () => {
       const modMap: Record<string, string> = {};
       sub.modified_files.forEach((mf) => {
         if (mf.path && typeof mf.content === 'string') {
-          modMap[mf.path] = mf.content;
+          modMap[mf.path] = stripBugComments(mf.content);
         }
       });
       return baseRepoFiles.map((f) =>
@@ -234,17 +234,18 @@ export const CodingWorkspacePage: React.FC = () => {
     }
 
     if (sub.code && sub.code.trim().length > 0) {
+      const cleanCode = stripBugComments(sub.code);
       if (baseRepoFiles.length > 0) {
         const firstEditable = baseRepoFiles.find((f) => f.is_editable) || baseRepoFiles[0];
         return baseRepoFiles.map((f) =>
-          f.path === firstEditable.path ? { ...f, content: sub.code } : { ...f }
+          f.path === firstEditable.path ? { ...f, content: cleanCode } : { ...f }
         );
       } else {
         const lang = sub.language || 'javascript';
         return [
           {
             path: lang === 'python' ? 'solution.py' : 'solution.js',
-            content: sub.code || starterCodeMap?.[lang] || '',
+            content: cleanCode || stripBugComments(starterCodeMap?.[lang] || ''),
             is_editable: true,
             language: lang,
           },

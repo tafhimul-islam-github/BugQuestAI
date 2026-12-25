@@ -580,9 +580,44 @@ class CodeJudgeService
             return trim($configured);
         }
 
-        // On Windows (e.g. local Laragon dev), rely on system PATH
+        // On Windows (e.g. local Laragon dev), check PATH first then common install locations
         if (PHP_OS_FAMILY === 'Windows') {
-            return $isPython ? 'python' : 'node';
+            if (!$isPython) {
+                return 'node';
+            }
+
+            $pathEntries = explode(PATH_SEPARATOR, getenv('PATH') ?: '');
+            foreach ($pathEntries as $dir) {
+                $candidate = rtrim($dir, '\\/') . DIRECTORY_SEPARATOR . 'python.exe';
+                if (@is_file($candidate)) {
+                    return $candidate;
+                }
+            }
+
+            $winCandidates = [];
+            $appData = getenv('APPDATA') ?: '';
+            $localAppData = getenv('LOCALAPPDATA') ?: '';
+            foreach ([
+                $appData ? $appData . '\\uv\\python\\*\\python.exe' : null,
+                $localAppData ? $localAppData . '\\Programs\\Python\\Python*\\python.exe' : null,
+                'D:\\laragon\\bin\\python\\*\\python.exe',
+                'C:\\Python*\\python.exe',
+            ] as $pattern) {
+                if (!$pattern) {
+                    continue;
+                }
+                $matches = glob($pattern) ?: [];
+                rsort($matches, SORT_NATURAL);
+                $winCandidates = array_merge($winCandidates, $matches);
+            }
+
+            foreach ($winCandidates as $path) {
+                if (@is_file($path)) {
+                    return $path;
+                }
+            }
+
+            return 'python';
         }
 
         $candidates = [];
