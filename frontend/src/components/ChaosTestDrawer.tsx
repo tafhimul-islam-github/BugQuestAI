@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Zap,
   ShieldAlert,
@@ -24,6 +24,11 @@ export const ChaosTestDrawer: React.FC<ChaosTestDrawerProps> = ({
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<any>(initialResults || null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setResults(initialResults || null);
+    setError(null);
+  }, [submissionId, initialResults]);
 
   const handleRunChaos = async () => {
     try {
@@ -154,7 +159,13 @@ export const ChaosTestDrawer: React.FC<ChaosTestDrawerProps> = ({
                     </span>
                   </div>
                   <p className="text-slate-600 text-[11px] pl-6">{m.description}</p>
-                  <p className="text-emerald-800 font-mono text-[11px] pl-6 bg-emerald-50/60 p-1.5 rounded border border-emerald-100">
+                  <p
+                    className={`font-mono text-[11px] pl-6 p-1.5 rounded border ${
+                      m.passed
+                        ? 'text-emerald-800 bg-emerald-50/60 border-emerald-100'
+                        : 'text-rose-800 bg-rose-50/70 border-rose-200'
+                    }`}
+                  >
                     {m.detail}
                   </p>
                 </div>

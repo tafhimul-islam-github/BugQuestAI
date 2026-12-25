@@ -239,6 +239,17 @@ export interface Challenge {
   community_submissions?: CommunitySubmission[];
 }
 
+export interface ExecutionFrame {
+  step: number;
+  line: number;
+  file: string;
+  statement: string;
+  scope: Record<string, any>;
+  call_stack: string[];
+  is_bug_trigger?: boolean;
+  annotation?: string;
+}
+
 export interface Submission {
   id: number;
   challenge_id: number;
@@ -247,6 +258,8 @@ export interface Submission {
   modified_files?: RepositoryFile[];
   patch_diff?: string;
   hypothesis?: Hypothesis;
+  apm_trace?: Challenge['telemetry_traces'] & { is_live?: boolean; captured_at?: string };
+  execution_frames?: ExecutionFrame[];
   telemetry?: {
     keystrokes_count?: number;
     paste_events_count?: number;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Layers,
   ShieldAlert,
@@ -6,7 +6,9 @@ import {
   Lock,
   Database,
   Cpu,
+  ArrowRight,
 } from 'lucide-react';
+import type { ExecutionFrame, Submission } from '../api/client';
 
 interface GraphNode {
   id: string;
@@ -41,19 +43,140 @@ interface StateGraphExplorerProps {
   category?: string;
   challengeSlug?: string;
   challengeTitle?: string;
+  submissionResult?: Submission | null;
+  liveFrames?: ExecutionFrame[];
 }
 
 export const StateGraphExplorer: React.FC<StateGraphExplorerProps> = ({
   category = 'logic_state',
   challengeSlug = '',
+  submissionResult,
+  liveFrames,
 }) => {
-  const [activeStepIndex, setActiveStepIndex] = useState(1);
+  const isLive = Boolean(submissionResult);
+  const [activeStepIndex, setActiveStepIndex] = useState(isLive ? 2 : 1);
 
-  // Generate domain-specific state graphs based on the challenge
+  useEffect(() => {
+    setActiveStepIndex(submissionResult ? (submissionResult.status === 'accepted' ? 2 : 1) : 1);
+  }, [submissionResult?.id, challengeSlug]);
+
+  // Build real live state steps from the user's actual submission + captured execution frames
+  const buildLiveSteps = (sub: Submission): StateStep[] => {
+    const isAccepted = sub.status === 'accepted';
+    const tests = sub.public_test_results || [];
+    const failedTest = tests.find((t) => t.status !== 'passed');
+    const firstTest = failedTest || tests[0];
+    const frames = liveFrames || [];
+    const firstFrame = frames[0];
+    const midFrame = frames.length > 2 ? frames[Math.floor(frames.length / 2)] : frames[0];
+    const lastFrame = frames.length > 0 ? frames[frames.length - 1] : undefined;
+
+    const inputVals: Record<string, any> = {
+      language: sub.language,
+      total_tests: sub.total_count,
+    };
+    if (firstTest?.input) {
+      inputVals.sample_input = String(firstTest.input).slice(0, 42);
+    }
+    if (firstFrame?.scope && Object.keys(firstFrame.scope).length > 0) {
+      Object.entries(firstFrame.scope).slice(0, 3).forEach(([k, v]) => {
+        inputVals[k] = v;
+      });
+    }
+
+    const midVals: Record<string, any> =
+      midFrame?.scope && Object.keys(midFrame.scope).length > 0
+        ? Object.fromEntries(Object.entries(midFrame.scope).slice(0, 4))
+        : {
+            frames_captured: frames.length,
+            runtime_ms: `${sub.execution_time_ms ?? 0}ms`,
+          };
+
+    const lastVals: Record<string, any> =
+      lastFrame?.scope && Object.keys(lastFrame.scope).length > 0
+        ? Object.fromEntries(Object.entries(lastFrame.scope).slice(0, 4))
+        : {
+            passed: `${sub.pass_count} / ${sub.total_count}`,
+            verdict: sub.status.toUpperCase(),
+          };
+
+    const verdictVals: Record<string, any> = {
+      verdict: sub.status.toUpperCase(),
+      assertions: `${sub.pass_count}/${sub.total_count}`,
+      latency: `${sub.execution_time_ms ?? 0}ms`,
+    };
+    if (failedTest) {
+      verdictVals.expected = String(failedTest.expected_output || 'Match').slice(0, 36);
+      verdictVals.actual = String(failedTest.actual_output || failedTest.error || 'Mismatch').slice(0, 36);
+    }
+
+    return [
+      {
+        step: 1,
+        title: 'Stage 1: Sandbox Ingress & Initial State',
+        description: `Loaded ${sub.language} execution context for ${sub.total_count} automated test assertion(s).`,
+        invariant_status: 'PASS',
+        invariant_rule: `Runtime initialized (${sub.language}) · ${frames.length} live trace frames recorded`,
+        nodes: [
+          { id: 'ingress', label: 'Test Ingress', type: 'storage', status: 'healthy', x: 60, y: 130, values: inputVals, description: 'Initial test payload & runtime scope' },
+          { id: 'entry', label: firstFrame ? `${firstFrame.file}#L${firstFrame.line}` : 'Entrypoint', type: 'state', status: 'healthy', x: 260, y: 130, values: firstFrame ? { statement: firstFrame.statement.slice(0, 38) } : { status: 'BOOTED' } },
+          { id: 'runner', label: 'Sandbox Judge', type: 'queue', status: 'healthy', x: 460, y: 130, values: { timeout: 'ENFORCED', isolation: 'EPHEMERAL' } },
+        ],
+        edges: [
+          { from: 'ingress', to: 'entry', label: 'Dispatch input', status: 'normal' },
+          { from: 'entry', to: 'runner', label: 'Execute', status: 'normal' },
+        ],
+      },
+      {
+        step: 2,
+        title: isAccepted ? 'Stage 2: Live Runtime State Transition (Healthy)' : 'Stage 2: Captured Runtime State & Defect Point',
+        description: isAccepted
+          ? `Observed clean variable transitions across ${frames.length || 1} captured execution step(s).`
+          : (sub.error_output || failedTest?.error || 'Observed assertion divergence during sandbox execution.'),
+        invariant_status: isAccepted ? 'PASS' : 'VIOLATION',
+        invariant_rule: isAccepted
+          ? 'All runtime state transitions preserved expected invariants'
+          : `FAIL: ${(sub.error_output || failedTest?.error || sub.status).slice(0, 96)}`,
+        nodes: [
+          { id: 'init', label: 'Entry Scope', type: 'storage', status: 'healthy', x: 60, y: 130, values: inputVals },
+          { id: 'mid', label: midFrame ? `${midFrame.file}#L${midFrame.line}` : 'Execution State', type: 'state', status: isAccepted ? 'healthy' : 'warning', x: 260, y: 130, values: midVals, description: midFrame?.statement?.slice(0, 56) },
+          { id: 'end', label: lastFrame ? `${lastFrame.file}#L${lastFrame.line}` : 'Final State', type: 'state', status: isAccepted ? 'healthy' : 'violation', x: 460, y: 130, values: lastVals, description: lastFrame?.annotation },
+        ],
+        edges: [
+          { from: 'init', to: 'mid', label: 'Step', status: 'normal' },
+          { from: 'mid', to: 'end', label: isAccepted ? 'Valid state' : 'Defect trigger', status: isAccepted ? 'normal' : 'error' },
+        ],
+      },
+      {
+        step: 3,
+        title: isAccepted ? 'Stage 3: All Assertions Verified (ACCEPTED)' : 'Stage 3: Assertion Mismatch Detected',
+        description: isAccepted
+          ? `Passed ${sub.pass_count}/${sub.total_count} assertions in ${sub.execution_time_ms ?? 0}ms with verified state consistency.`
+          : `Passed ${sub.pass_count}/${sub.total_count} assertions. Inspect the mismatch between actual and expected output below.`,
+        invariant_status: isAccepted ? 'PASS' : 'VIOLATION',
+        invariant_rule: isAccepted
+          ? `PASS: ${sub.pass_count}/${sub.total_count} test assertions matched expected output`
+          : `FAIL: ${sub.total_count - sub.pass_count} assertion(s) failed (${sub.status.toUpperCase()})`,
+        nodes: [
+          { id: 'code', label: 'Submitted Code', type: 'storage', status: 'healthy', x: 60, y: 130, values: { lang: sub.language, files: sub.modified_files?.length || 1 } },
+          { id: 'final_mem', label: 'Captured Output', type: 'state', status: isAccepted ? 'healthy' : 'violation', x: 260, y: 130, values: lastVals },
+          { id: 'verdict', label: 'Judge Verdict', type: 'queue', status: isAccepted ? 'healthy' : 'violation', x: 460, y: 130, values: verdictVals },
+        ],
+        edges: [
+          { from: 'code', to: 'final_mem', label: 'Produce output', status: 'normal' },
+          { from: 'final_mem', to: 'verdict', label: isAccepted ? 'Match' : 'Mismatch', status: isAccepted ? 'normal' : 'error' },
+        ],
+      },
+    ];
+  };
+
+  // Generate domain-specific state graphs based on the challenge (fallback before first run)
   const isConcurrency = category.includes('concurrency') || challengeSlug.includes('race') || challengeSlug.includes('webhook');
   const isRateLimiter = challengeSlug.includes('rate-limiter') || challengeSlug.includes('bucket');
 
-  const steps: StateStep[] = isRateLimiter
+  const steps: StateStep[] = submissionResult
+    ? buildLiveSteps(submissionResult)
+    : isRateLimiter
     ? [
         {
           step: 1,
@@ -228,6 +351,15 @@ export const StateGraphExplorer: React.FC<StateGraphExplorerProps> = ({
                 Visual State Topology Engine
               </span>
               <span
+                className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                  isLive
+                    ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                    : 'bg-slate-800 text-slate-300 border-slate-600'
+                }`}
+              >
+                {isLive ? 'LIVE EXECUTION GRAPH' : 'BASELINE PREVIEW'}
+              </span>
+              <span
                 className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
                   currentStep.invariant_status === 'PASS'
                     ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
@@ -302,17 +434,18 @@ export const StateGraphExplorer: React.FC<StateGraphExplorerProps> = ({
 
       {/* Interactive Graph Canvas */}
       <div className="bg-slate-950 rounded-2xl border border-slate-800 p-4 relative shadow-inner">
-        {/* Graph Nodes Container */}
-        <div className="w-full relative flex items-center justify-between gap-2">
+        {/* Graph Nodes Container with Directional Connectors */}
+        <div className="w-full relative flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
           {/* Interactive HTML Nodes */}
-          {currentStep.nodes.map((node) => {
+          {currentStep.nodes.map((node, nodeIdx) => {
             const isViolation = node.status === 'violation';
             const isWarning = node.status === 'warning';
             const isLocked = node.status === 'locked';
+            const edgeAfter = currentStep.edges[nodeIdx];
 
             return (
+              <React.Fragment key={node.id}>
               <div
-                key={node.id}
                 className={`flex-1 min-w-0 p-2.5 rounded-xl border backdrop-blur-md shadow-md transition-all ${
                   isViolation
                     ? 'bg-red-950/80 border-red-600 text-red-100 shadow-red-900/30'
@@ -374,6 +507,16 @@ export const StateGraphExplorer: React.FC<StateGraphExplorerProps> = ({
                   </p>
                 )}
               </div>
+              {nodeIdx < currentStep.nodes.length - 1 && (
+                <div className="hidden sm:flex flex-col items-center justify-center shrink-0 px-0.5">
+                  <ArrowRight
+                    className={`w-4 h-4 ${
+                      edgeAfter?.status === 'error' ? 'text-red-400 animate-pulse' : 'text-indigo-400'
+                    }`}
+                  />
+                </div>
+              )}
+              </React.Fragment>
             );
           })}
         </div>

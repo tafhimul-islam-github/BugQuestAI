@@ -145,6 +145,26 @@ export const CodingWorkspacePage: React.FC = () => {
   const totalPastedChars = useRef(0);
   const focusLostCount = useRef(0);
   const activeCodingStart = useRef(Date.now());
+  const monacoEditorRef = useRef<any>(null);
+
+  const handleDebuggerLineChange = (line: number, file: string) => {
+    setViewMode('editor');
+    const matched = files.find((f) => f.path === file || f.path.endsWith('/' + file));
+    if (matched) {
+      setActiveFilePath(matched.path);
+      if (!openTabs.includes(matched.path)) {
+        setOpenTabs((prev) => [...prev, matched.path]);
+      }
+    }
+    setTimeout(() => {
+      const ed = monacoEditorRef.current;
+      if (ed && line > 0) {
+        ed.revealLineInCenter(line);
+        ed.setPosition({ lineNumber: line, column: 1 });
+        ed.focus();
+      }
+    }, 60);
+  };
 
   useEffect(() => {
     const handleWindowBlur = () => {
@@ -1098,7 +1118,10 @@ export const CodingWorkspacePage: React.FC = () => {
             {/* TAB: APM DISTRIBUTED TRACE VIEWER */}
             {leftTab === 'apm_trace' && (
               <div className="space-y-4">
-                <ApmTraceViewer traces={challenge.telemetry_traces} framework={challenge.framework} />
+                <ApmTraceViewer
+                  traces={submissionResult?.apm_trace || challenge.telemetry_traces}
+                  framework={challenge.framework}
+                />
               </div>
             )}
 
@@ -1109,6 +1132,8 @@ export const CodingWorkspacePage: React.FC = () => {
                   category={challenge.category}
                   challengeSlug={challenge.slug}
                   challengeTitle={challenge.title}
+                  submissionResult={submissionResult}
+                  liveFrames={submissionResult?.execution_frames}
                 />
               </div>
             )}
@@ -1547,6 +1572,9 @@ export const CodingWorkspacePage: React.FC = () => {
                     theme={editorTheme}
                     value={activeFile?.content || ''}
                     onChange={handleCodeChange}
+                    onMount={(editor) => {
+                      monacoEditorRef.current = editor;
+                    }}
                     options={{
                       readOnly: isGuest || !activeFile?.is_editable,
                       minimap: { enabled: false },
@@ -1659,7 +1687,7 @@ export const CodingWorkspacePage: React.FC = () => {
             } border-t border-slate-200 flex flex-col bg-white shrink-0 min-h-0 overflow-hidden select-text`}
           >
             {/* Console Header Bar */}
-            <div className="h-10 px-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+            <div className="h-10 px-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
@@ -2040,7 +2068,11 @@ export const CodingWorkspacePage: React.FC = () => {
                 )}
 
                 {bottomTab === 'debugger' && (
-                  <TimeTravelDebugger challengeSlug={challenge.slug} />
+                  <TimeTravelDebugger
+                    challengeSlug={challenge.slug}
+                    liveFrames={submissionResult?.execution_frames}
+                    onLineChange={handleDebuggerLineChange}
+                  />
                 )}
               </div>
             )}

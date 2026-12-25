@@ -12,6 +12,7 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             ChallengeSeeder::class,
             RealWorldDebuggingChallengeSeeder::class,
+            TelemetryTraceSeeder::class,
             SkillEvidenceSeeder::class,
             PanelDataSeeder::class,
         ]);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -28,6 +28,8 @@ interface TelemetryTraces {
   total_duration_ms: number;
   error_count: number;
   warning_count: number;
+  is_live?: boolean;
+  captured_at?: string;
   spans: Span[];
 }
 
@@ -41,6 +43,13 @@ export const ApmTraceViewer: React.FC<ApmTraceViewerProps> = ({ traces }) => {
     traces?.spans.find((s) => s.status === 'error')?.id || traces?.spans[0]?.id || null
   );
   const [filterStatus, setFilterStatus] = useState<'all' | 'error'>('all');
+
+  useEffect(() => {
+    setSelectedSpanId(
+      traces?.spans.find((s) => s.status === 'error')?.id || traces?.spans[0]?.id || null
+    );
+    setFilterStatus('all');
+  }, [traces?.trace_id]);
 
   if (!traces || !traces.spans || traces.spans.length === 0) {
     return (
@@ -75,8 +84,23 @@ export const ApmTraceViewer: React.FC<ApmTraceViewerProps> = ({ traces }) => {
                 <span className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider">
                   OpenTelemetry W3C Trace
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-red-950 text-red-300 border border-red-800 font-semibold">
-                  {traces.error_count} Defects Caught
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono border font-semibold ${
+                    traces.is_live
+                      ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                      : 'bg-slate-800 text-slate-300 border-slate-600'
+                  }`}
+                >
+                  {traces.is_live ? 'LIVE RUN TRACE' : 'BASELINE TRACE'}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono border font-semibold ${
+                    traces.error_count > 0
+                      ? 'bg-red-950 text-red-300 border-red-800'
+                      : 'bg-emerald-950 text-emerald-300 border-emerald-800'
+                  }`}
+                >
+                  {traces.error_count > 0 ? `${traces.error_count} Failing Spans` : 'All Spans Healthy'}
                 </span>
               </div>
               <h3 className="text-sm font-mono font-bold text-white tracking-tight">

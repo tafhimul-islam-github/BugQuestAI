@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   SkipBack,
   SkipForward,
@@ -10,31 +10,25 @@ import {
   AlertOctagon,
   CornerDownRight,
 } from 'lucide-react';
-
-interface ExecutionFrame {
-  step: number;
-  line: number;
-  file: string;
-  statement: string;
-  scope: Record<string, any>;
-  call_stack: string[];
-  is_bug_trigger?: boolean;
-  annotation?: string;
-}
+import type { ExecutionFrame } from '../api/client';
 
 interface TimeTravelDebuggerProps {
   challengeSlug?: string;
+  liveFrames?: ExecutionFrame[];
   onLineChange?: (line: number, file: string) => void;
 }
 
 export const TimeTravelDebugger: React.FC<TimeTravelDebuggerProps> = ({
   challengeSlug = '',
+  liveFrames,
   onLineChange,
 }) => {
   const isCart = challengeSlug.includes('cart') || challengeSlug.includes('discount');
+  const isLive = Boolean(liveFrames && liveFrames.length > 0);
 
-  // Realistic Execution Frames for the debugger
-  const frames: ExecutionFrame[] = isCart
+  const frames: ExecutionFrame[] = isLive
+    ? (liveFrames as ExecutionFrame[])
+    : isCart
     ? [
         {
           step: 1,
@@ -141,6 +135,10 @@ export const TimeTravelDebugger: React.FC<TimeTravelDebuggerProps> = ({
 
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
 
+  useEffect(() => {
+    setCurrentStepIdx(0);
+  }, [liveFrames, challengeSlug]);
+
   const currentFrame = frames[currentStepIdx] || frames[0];
 
   const handleJumpTo = (idx: number) => {
@@ -179,9 +177,20 @@ export const TimeTravelDebugger: React.FC<TimeTravelDebuggerProps> = ({
             <Bug className="w-4 h-4" />
           </div>
           <div>
-            <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">
-              Time-Travel Execution Replayer
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+                Time-Travel Execution Replayer
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border ${
+                  isLive
+                    ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                    : 'bg-slate-800 text-slate-300 border-slate-600'
+                }`}
+              >
+                {isLive ? 'LIVE CAPTURED TRACE' : 'PREVIEW · RUN TO TRACE'}
+              </span>
+            </div>
             <span className="text-xs font-bold text-white">
               Frame {currentFrame.step} of {frames.length}: {currentFrame.file}#L{currentFrame.line}
             </span>

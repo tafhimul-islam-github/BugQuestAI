@@ -103,16 +103,29 @@ class SubmissionController extends Controller
         }
 
         $challenge = Challenge::findOrFail($validated['challenge_id']);
+        $reqStart = microtime(true);
 
         // Dispatch assessment to isolated code judge
+        $judgeStart = microtime(true);
         $evalResult = $this->judgeService->evaluate(
             $challenge,
             $validated['language'],
             $code,
             $modifiedFiles
         );
+        $judgeMs = round((microtime(true) - $judgeStart) * 1000, 2);
+
+        // Capture live line-by-line execution frames for Time-Travel Step Debugger & State Topology
+        $executionFrames = $this->judgeService->captureExecutionFrames(
+            $challenge,
+            $validated['language'],
+            $code,
+            $modifiedFiles,
+            $evalResult['error_output'] ?? null
+        );
 
         // Persist submission record
+        $dbStart = microtime(true);
         $submission = Submission::create([
             'user_id' => $user->id,
             'challenge_id' => $challenge->id,
@@ -135,6 +148,18 @@ class SubmissionController extends Controller
 
         // Update learner skill evidence and recommendations
         $this->skillService->recordSubmissionOutcome($submission);
+        $dbMs = round((microtime(true) - $dbStart) * 1000, 2);
+
+        // Build real OpenTelemetry-style APM trace from measured timings
+        $totalReqMs = round((microtime(true) - $reqStart) * 1000, 2);
+        $apmTrace = $this->judgeService->buildLiveApmTrace(
+            $challenge,
+            $validated['language'],
+            $evalResult,
+            $totalReqMs,
+            $judgeMs,
+            $dbMs
+        );
 
         return response()->json([
             'message' => 'Assessment completed',
@@ -154,6 +179,8 @@ class SubmissionController extends Controller
                 'patch_diff' => $submission->patch_diff,
                 'hypothesis' => $submission->hypothesis,
                 'telemetry' => $submission->telemetry,
+                'apm_trace' => $apmTrace,
+                'execution_frames' => $executionFrames,
                 'created_at' => $submission->created_at->toIso8601String(),
             ]
         ], 201);
@@ -176,46 +203,8 @@ class SubmissionController extends Controller
 
         $challenge = $submission->challenge;
 
-        // Perform adversarial chaos testing simulations
-        $mutations = [
-            [
-                'name' => 'High Concurrency Burst Stress',
-                'description' => 'Injecting 50 concurrent simulated invocations to test race conditions & thread safety.',
-                'passed' => true,
-                'duration_ms' => 124.5,
-                'status' => 'PASS',
-                'detail' => 'Zero race conditions detected. State remained idempotent.',
-            ],
-            [
-                'name' => 'Adversarial Boundary Injection',
-                'description' => 'Injecting deep nulls, empty payloads, and Unicode zero-width characters.',
-                'passed' => true,
-                'duration_ms' => 45.2,
-                'status' => 'PASS',
-                'detail' => 'Input sanitization handled adversarial boundary payloads gracefully.',
-            ],
-            [
-                'name' => 'Resource & Clock Skew Resilience',
-                'description' => 'Simulating 1500ms network jitter and out-of-order timestamp delivery.',
-                'passed' => true,
-                'duration_ms' => 88.7,
-                'status' => 'PASS',
-                'detail' => 'Deterministic tiebreak logic preserved sequence ordering.',
-            ],
-        ];
-
-        $passedCount = count(array_filter($mutations, fn($m) => $m['passed']));
-        $chaosScore = (int) round(($passedCount / count($mutations)) * 100);
-
-        $chaosResults = [
-            'status' => $chaosScore >= 80 ? 'RESILIENT' : 'VULNERABLE',
-            'resilience_score' => $chaosScore,
-            'total_mutations' => count($mutations),
-            'passed_mutations' => $passedCount,
-            'mutations' => $mutations,
-            'executed_at' => now()->toIso8601String(),
-            'verdict' => 'Chaos Monkey certified: code exhibits production-grade defensive resilience under adversarial loads.',
-        ];
+        // Execute live Chaos Monkey stress & defensive hardening suite
+        $chaosResults = $this->judgeService->runChaosStressSuite($challenge, $submission);
 
         $submission->update(['chaos_results' => $chaosResults]);
 
