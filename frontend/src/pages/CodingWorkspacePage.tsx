@@ -22,6 +22,7 @@ import { VoiceCoachController } from '../components/VoiceCoachController';
 import { TimeTravelDebugger } from '../components/TimeTravelDebugger';
 import { ReportIssueModal } from '../components/ReportIssueModal';
 import { executeInClientWorker } from '../services/wasmEngine';
+import { stripBugComments } from '../utils/codeSanitizer';
 import {
   Terminal,
   Send,
@@ -249,9 +250,12 @@ export const CodingWorkspacePage: React.FC = () => {
         // Build starter repository files
         let starterFiles: RepositoryFile[] = [];
         if (c.repository_files && c.repository_files.length > 0) {
-          starterFiles = c.repository_files.map((f) => ({ ...f }));
+          starterFiles = c.repository_files.map((f) => ({
+            ...f,
+            content: stripBugComments(f.content),
+          }));
         } else {
-          const defaultCode = c.starter_code?.[initialLang] || '';
+          const defaultCode = stripBugComments(c.starter_code?.[initialLang] || '');
           starterFiles = [
             {
               path: initialLang === 'python' ? 'solution.py' : 'solution.js',
@@ -329,7 +333,7 @@ export const CodingWorkspacePage: React.FC = () => {
     setSelectedLanguage(newLang);
     if (challenge && (!challenge.repository_files || challenge.repository_files.length === 0)) {
       const newPath = newLang === 'python' ? 'solution.py' : 'solution.js';
-      const starter = challenge.starter_code?.[newLang] || '';
+      const starter = stripBugComments(challenge.starter_code?.[newLang] || '');
       const newFile: RepositoryFile = {
         path: newPath,
         content: starter,
@@ -396,7 +400,10 @@ export const CodingWorkspacePage: React.FC = () => {
     if (!challenge) return;
     const baseFiles: RepositoryFile[] =
       challenge.repository_files && challenge.repository_files.length > 0
-        ? challenge.repository_files.map((f) => ({ ...f }))
+        ? challenge.repository_files.map((f) => ({
+            ...f,
+            content: stripBugComments(f.content),
+          }))
         : files.map((f) => ({ ...f, content: originalFilesMap[f.path] ?? f.content }));
 
     const updated = applySubmissionToWorkspace(sub, baseFiles, challenge.starter_code);
