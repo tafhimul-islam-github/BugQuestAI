@@ -42,11 +42,11 @@ class CodeJudgeService
             ];
         }
 
-        if ($this->provider === 'judge0' && env('JUDGE0_API_KEY')) {
+        if ($this->provider === 'judge0' && config('services.judge.judge0_api_key')) {
             return $this->evaluateViaJudge0($challenge, $language, $code, $allTestCases);
         }
 
-        if ($this->provider === 'piston' && env('PISTON_API_URL')) {
+        if ($this->provider === 'piston' && config('services.judge.piston_api_url')) {
             return $this->evaluateViaPiston($challenge, $language, $code, $allTestCases);
         }
 
@@ -142,15 +142,18 @@ class CodeJudgeService
             }
 
             // Step 5: Execute test runner in isolated subprocess
-            if ($language === 'python') {
-                $cmd = ['python', $entrypoint];
-            } else {
-                $cmd = ['node', $entrypoint];
-            }
+            $binary = $this->resolveBinary($language);
+            $cmd = [$binary, $entrypoint];
 
             $timeoutSeconds = max(2, (int)($challenge->time_limit_ms / 1000));
             $process = new Process($cmd, $tempDir);
-            $process->setEnv($this->buildSubprocessEnv());
+            $processEnv = array_merge(
+                $this->buildSubprocessEnv(),
+                $this->buildProcessEnv($binary)
+            );
+            if (!empty($processEnv)) {
+                $process->setEnv($processEnv);
+            }
             $process->setTimeout($timeoutSeconds);
             $process->setIdleTimeout($timeoutSeconds);
 
@@ -387,17 +390,17 @@ class CodeJudgeService
                 file_put_contents($inputFilePath, $tc->input);
                 $inputFiles[] = $inputFilePath;
 
-                if ($language === 'python') {
-                    $cmd = ['python', $scriptPath];
-                } else {
-                    $cmd = ['node', $scriptPath];
-                }
+                $binary = $this->resolveBinary($language);
+                $cmd = [$binary, $scriptPath];
 
                 $process = new Process($cmd);
-                $process->setEnv($this->buildSubprocessEnv([
-                    'BUGQUEST_STDIN' => $tc->input,
-                    'BUGQUEST_INPUT_FILE' => $inputFilePath,
-                ]));
+                $process->setEnv(array_merge(
+                    $this->buildSubprocessEnv([
+                        'BUGQUEST_STDIN' => $tc->input,
+                        'BUGQUEST_INPUT_FILE' => $inputFilePath,
+                    ]),
+                    $this->buildProcessEnv($binary)
+                ));
                 $process->setInput($tc->input);
                 $process->setTimeout($challenge->time_limit_ms / 1000);
                 $process->setIdleTimeout($challenge->time_limit_ms / 1000);
@@ -548,13 +551,351 @@ class CodeJudgeService
         return false;
     }
 
+    /**
+     * Resolve the executable binary path for the given language.
+     * Supports explicit .env overrides (NODE_BINARY / PYTHON_BINARY) and
+     * auto-discovers common cPanel, CloudLinux, EasyApache, and NVM paths.
+     */
+    protected function resolveBinary(string $language): string
+    {
+        $isPython = $language === 'python';
+        $configured = $isPython
+            ? config('services.judge.python_binary')
+            : config('services.judge.node_binary');
+
+        if (!empty($configured) && is_string($configured)) {
+            return trim($configured);
+        }
+
+        // On Windows (e.g. local Laragon dev), rely on system PATH
+        if (PHP_OS_FAMILY === 'Windows') {
+            return $isPython ? 'python' : 'node';
+        }
+
+        $candidates = [];
+        $home = getenv('HOME') ?: (function_exists('posix_getpwuid') && function_exists('posix_geteuid')
+            ? (posix_getpwuid(posix_geteuid())['dir'] ?? null)
+            : null);
+
+        if ($isPython) {
+            foreach (['/opt/alt/python*/bin/python3', '/opt/cpanel/ea-python*/bin/python3'] as $pattern) {
+                $matches = glob($pattern) ?: [];
+                rsort($matches, SORT_NATURAL);
+                $candidates = array_merge($candidates, $matches);
+            }
+            $candidates = array_merge($candidates, [
+                '/usr/local/bin/python3',
+                '/usr/bin/python3',
+                '/usr/local/bin/python',
+                '/usr/bin/python',
+            ]);
+        } else {
+            $patterns = [
+                '/opt/cpanel/ea-nodejs*/bin/node',
+                '/opt/alt/alt-nodejs*/root/usr/bin/node',
+            ];
+            if ($home) {
+                $patterns[] = rtrim($home, '/') . '/.nvm/versions/node/*/bin/node';
+                $patterns[] = rtrim($home, '/') . '/nodevenv/*/*/bin/node';
+            }
+            foreach ($patterns as $pattern) {
+                $matches = glob($pattern) ?: [];
+                rsort($matches, SORT_NATURAL);
+                $candidates = array_merge($candidates, $matches);
+            }
+            $candidates = array_merge($candidates, [
+                '/usr/local/bin/node',
+                '/usr/bin/node',
+            ]);
+        }
+
+        foreach ($candidates as $path) {
+            if (@is_file($path) && @is_executable($path)) {
+                return $path;
+            }
+        }
+
+        return $isPython ? 'python3' : 'node';
+    }
+
+    /**
+     * Ensure the resolved binary's directory is included in PATH for child processes.
+     */
+    protected function buildProcessEnv(string $binary): array
+    {
+        if (str_contains($binary, '/') || str_contains($binary, '\\')) {
+            $binDir = dirname($binary);
+            $currentPath = getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin';
+            if (!str_contains($currentPath, $binDir)) {
+                return ['PATH' => $binDir . PATH_SEPARATOR . $currentPath];
+            }
+        }
+
+        return [];
+    }
+
     protected function evaluateViaJudge0(Challenge $challenge, string $language, string $code, $testCases): array
     {
-        return $this->evaluateLocallyIsolated($challenge, $language, $code, $testCases);
+        $apiUrl = rtrim((string) config('services.judge.judge0_api_url'), '/');
+        $apiKey = (string) config('services.judge.judge0_api_key');
+
+        if (empty($apiUrl) || empty($apiKey)) {
+            return $this->evaluateLocallyIsolated($challenge, $language, $code, $testCases);
+        }
+
+        // Judge0 CE language IDs: Node.js = 63, Python 3 = 71
+        $languageId = $language === 'python' ? 71 : 63;
+
+        $passCount = 0;
+        $totalCount = count($testCases);
+        $publicResults = [];
+        $firstError = null;
+        $maxExecutionTime = 0.0;
+        $overallStatus = 'accepted';
+
+        foreach ($testCases as $tc) {
+            try {
+                $headers = ['Content-Type' => 'application/json'];
+                if (str_contains($apiUrl, 'rapidapi.com')) {
+                    $headers['X-RapidAPI-Key'] = $apiKey;
+                    $headers['X-RapidAPI-Host'] = parse_url($apiUrl, PHP_URL_HOST) ?: 'judge0-ce.p.rapidapi.com';
+                } else {
+                    $headers['X-Auth-Token'] = $apiKey;
+                }
+
+                $response = Http::withHeaders($headers)
+                    ->timeout(15)
+                    ->post("{$apiUrl}/submissions?base64_encoded=false&wait=true", [
+                        'language_id' => $languageId,
+                        'source_code' => $code,
+                        'stdin' => $tc->input,
+                        'cpu_time_limit' => max(1, (int) ceil($challenge->time_limit_ms / 1000)),
+                    ]);
+
+                if (!$response->successful()) {
+                    $overallStatus = 'runtime_error';
+                    $firstError = 'Judge0 execution request failed: HTTP ' . $response->status();
+                    break;
+                }
+
+                $data = $response->json();
+                $duration = isset($data['time']) ? round(((float) $data['time']) * 1000, 2) : 0.0;
+                $maxExecutionTime = max($maxExecutionTime, $duration);
+                $statusId = $data['status']['id'] ?? 0;
+
+                if ($statusId === 5) {
+                    $overallStatus = 'time_limit_exceeded';
+                    $firstError = "Time Limit Exceeded: code exceeded {$challenge->time_limit_ms}ms limit.";
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'status' => 'time_limit_exceeded',
+                            'error' => 'Process timed out.',
+                        ];
+                    }
+                    break;
+                }
+
+                if ($statusId !== 3) {
+                    $errorText = trim((string) ($data['stderr'] ?? $data['compile_output'] ?? $data['message'] ?? 'Runtime error'));
+                    $overallStatus = 'runtime_error';
+                    $firstError = $firstError ?: 'Runtime Error: ' . substr($errorText, 0, 300);
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'input' => $tc->input,
+                            'expected_output' => $tc->expected_output,
+                            'actual_output' => null,
+                            'status' => 'runtime_error',
+                            'error' => substr($errorText, 0, 300),
+                            'execution_time_ms' => $duration,
+                        ];
+                    }
+                    break;
+                }
+
+                $actualOutput = trim((string) ($data['stdout'] ?? ''));
+                $expectedOutput = trim((string) $tc->expected_output);
+
+                if ($this->compareOutputs($actualOutput, $expectedOutput)) {
+                    $passCount++;
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'input' => $tc->input,
+                            'expected_output' => $tc->expected_output,
+                            'actual_output' => $actualOutput,
+                            'status' => 'passed',
+                            'execution_time_ms' => $duration,
+                        ];
+                    }
+                } else {
+                    $overallStatus = 'wrong_answer';
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'input' => $tc->input,
+                            'expected_output' => $tc->expected_output,
+                            'actual_output' => $actualOutput,
+                            'status' => 'failed',
+                            'execution_time_ms' => $duration,
+                        ];
+                        $firstError = $firstError ?: 'Output mismatch on example test case.';
+                    } else {
+                        $firstError = $firstError ?: 'Failed on edge case assessment. Double check constraints and boundary conditions.';
+                    }
+                    break;
+                }
+            } catch (\Throwable $e) {
+                Log::error('Judge0 execution error: ' . $e->getMessage());
+                $overallStatus = 'runtime_error';
+                $firstError = 'Judge0 service error: ' . $e->getMessage();
+                break;
+            }
+        }
+
+        if ($passCount === $totalCount && $totalCount > 0) {
+            $overallStatus = 'accepted';
+        }
+
+        return [
+            'status' => $overallStatus,
+            'pass_count' => $passCount,
+            'total_count' => $totalCount,
+            'execution_time_ms' => $maxExecutionTime,
+            'memory_kb' => 15400,
+            'error_output' => $firstError,
+            'public_test_results' => $publicResults,
+            'judge_provider' => 'judge0',
+        ];
     }
 
     protected function evaluateViaPiston(Challenge $challenge, string $language, string $code, $testCases): array
     {
-        return $this->evaluateLocallyIsolated($challenge, $language, $code, $testCases);
+        $apiUrl = rtrim((string) config('services.judge.piston_api_url'), '/');
+        if (empty($apiUrl)) {
+            return $this->evaluateLocallyIsolated($challenge, $language, $code, $testCases);
+        }
+
+        $pistonLang = $language === 'python' ? 'python' : 'javascript';
+        $pistonVersion = $language === 'python' ? '3.10.0' : '18.15.0';
+
+        $passCount = 0;
+        $totalCount = count($testCases);
+        $publicResults = [];
+        $firstError = null;
+        $maxExecutionTime = 0.0;
+        $overallStatus = 'accepted';
+
+        foreach ($testCases as $tc) {
+            $start = microtime(true);
+            try {
+                $response = Http::timeout(15)->post("{$apiUrl}/execute", [
+                    'language' => $pistonLang,
+                    'version' => $pistonVersion,
+                    'files' => [
+                        ['content' => $code],
+                    ],
+                    'stdin' => $tc->input,
+                    'run_timeout' => (int) $challenge->time_limit_ms,
+                ]);
+
+                $duration = round((microtime(true) - $start) * 1000, 2);
+                $maxExecutionTime = max($maxExecutionTime, $duration);
+
+                if (!$response->successful()) {
+                    $overallStatus = 'runtime_error';
+                    $firstError = 'Piston execution request failed: HTTP ' . $response->status();
+                    break;
+                }
+
+                $run = $response->json('run') ?? [];
+                $exitCode = $run['code'] ?? 1;
+                $stderr = trim((string) ($run['stderr'] ?? ''));
+                $stdout = trim((string) ($run['stdout'] ?? ''));
+
+                if (($run['signal'] ?? null) === 'SIGKILL') {
+                    $overallStatus = 'time_limit_exceeded';
+                    $firstError = "Time Limit Exceeded: code exceeded {$challenge->time_limit_ms}ms limit.";
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'status' => 'time_limit_exceeded',
+                            'error' => 'Process timed out.',
+                        ];
+                    }
+                    break;
+                }
+
+                if ($exitCode !== 0) {
+                    $errorText = !empty($stderr) ? $stderr : $stdout;
+                    $overallStatus = 'runtime_error';
+                    $firstError = $firstError ?: 'Runtime Error: ' . substr($errorText, 0, 300);
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'input' => $tc->input,
+                            'expected_output' => $tc->expected_output,
+                            'actual_output' => null,
+                            'status' => 'runtime_error',
+                            'error' => substr($errorText, 0, 300),
+                            'execution_time_ms' => $duration,
+                        ];
+                    }
+                    break;
+                }
+
+                $expectedOutput = trim((string) $tc->expected_output);
+                if ($this->compareOutputs($stdout, $expectedOutput)) {
+                    $passCount++;
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'input' => $tc->input,
+                            'expected_output' => $tc->expected_output,
+                            'actual_output' => $stdout,
+                            'status' => 'passed',
+                            'execution_time_ms' => $duration,
+                        ];
+                    }
+                } else {
+                    $overallStatus = 'wrong_answer';
+                    if (!$tc->is_hidden) {
+                        $publicResults[] = [
+                            'test_case_id' => $tc->id,
+                            'input' => $tc->input,
+                            'expected_output' => $tc->expected_output,
+                            'actual_output' => $stdout,
+                            'status' => 'failed',
+                            'execution_time_ms' => $duration,
+                        ];
+                        $firstError = $firstError ?: 'Output mismatch on example test case.';
+                    } else {
+                        $firstError = $firstError ?: 'Failed on edge case assessment. Double check constraints and boundary conditions.';
+                    }
+                    break;
+                }
+            } catch (\Throwable $e) {
+                Log::error('Piston execution error: ' . $e->getMessage());
+                $overallStatus = 'runtime_error';
+                $firstError = 'Piston service error: ' . $e->getMessage();
+                break;
+            }
+        }
+
+        if ($passCount === $totalCount && $totalCount > 0) {
+            $overallStatus = 'accepted';
+        }
+
+        return [
+            'status' => $overallStatus,
+            'pass_count' => $passCount,
+            'total_count' => $totalCount,
+            'execution_time_ms' => $maxExecutionTime,
+            'memory_kb' => 15400,
+            'error_output' => $firstError,
+            'public_test_results' => $publicResults,
+            'judge_provider' => 'piston',
+        ];
     }
 }
