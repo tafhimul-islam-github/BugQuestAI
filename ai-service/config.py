@@ -4,8 +4,18 @@ from typing import Optional
 class Settings(BaseSettings):
     app_name: str = "BugQuest AI Debugging Service"
     port: int = 8001
-    # Options: gemini, openai, claude, deepseek, ollama, fallback_simulated
+    # Options: openrouter, grok, gemini, openai, claude, deepseek, ollama, fallback_simulated
     ai_provider: str = "fallback_simulated"
+    openrouter_api_key: Optional[str] = None
+    openrouter_model: str = "openrouter/free"
+    openrouter_site_url: str = "http://localhost:5173"
+    openrouter_site_name: str = "BugQuest AI"
+    grok_api_key: Optional[str] = None
+    xai_api_key: Optional[str] = None
+    groq_api_key: Optional[str] = None
+    grok_model: str = "grok-3-mini"
+    groq_model: str = "openai/gpt-oss-120b"
+    grok_base_url: Optional[str] = None
     gemini_api_key: Optional[str] = None
     gemini_model: str = "gemini-flash-latest"
     openai_api_key: Optional[str] = None
@@ -18,7 +28,7 @@ class Settings(BaseSettings):
     enable_cheap_routing: bool = True
     prompt_version: str = "v2.0"
     max_request_size: int = 65536
-    request_timeout_seconds: int = 15
+    request_timeout_seconds: int = 20
 
     model_config = SettingsConfigDict(
         env_file=("../.env", "../backend/.env", ".env"),

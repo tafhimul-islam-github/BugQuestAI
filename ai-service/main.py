@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from schemas import HintRequest, HintResponse, PostMortemGradeRequest, ByobImportRequest
 from agents import coaching_pipeline
+from adapters import _parse_json_object, resolve_grok_config
 from evaluation import run_evaluation_benchmark
 from mcp_server import (
     JsonRpcRequest,
@@ -44,7 +45,8 @@ async def health_check():
         "service": "BugQuest AI Coach",
         "version": "2.0.0",
         "provider": settings.ai_provider,
-        "supported_providers": ["gemini", "openai", "claude", "deepseek", "ollama", "fallback_simulated"],
+        "fallback_provider": "grok" if resolve_grok_config() else "fallback_simulated",
+        "supported_providers": ["openrouter", "grok", "gemini", "openai", "claude", "deepseek", "ollama", "fallback_simulated"],
         "prompt_version": settings.prompt_version,
         "rag_enabled": settings.enable_rag,
         "rag_corpus_size": len(KNOWLEDGE_CORPUS),
@@ -64,35 +66,101 @@ async def generate_hint(request: HintRequest):
         raise HTTPException(status_code=500, detail=f"AI service error: {str(e)}")
 
 async def _grade_post_mortem_with_llm(req: PostMortemGradeRequest):
-    """Attempt live LLM JSON grading when Gemini or OpenAI is configured."""
-    if settings.ai_provider == "gemini" and settings.gemini_api_key:
-        model_name = settings.gemini_model or "gemini-flash-latest"
-        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
-        prompt = (
-            "You are a Staff Site Reliability Engineer grading an Incident Post-Mortem RCA.\n"
-            "Return ONLY valid JSON with keys: score (0-100 int), feedback ({root_cause_score (0-40), "
-            "remediation_score (0-40), communication_score (0-20), summary (string), strengths (list of 2 strings), "
-            "recommendations (list of 2 strings)}).\n\n"
-            f"Challenge: {req.challenge_title} ({req.category})\n"
-            f"Root Cause Analysis: {req.root_cause_analysis[:2000]}\n"
-            f"Preventative Measures: {req.preventative_measures[:2000]}\n"
-        )
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"response_mime_type": "application/json", "temperature": 0.2},
-        }
-        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
-            resp = await client.post(
-                endpoint,
-                json=payload,
-                headers={"Content-Type": "application/json", "X-goog-api-key": settings.gemini_api_key},
-            )
-            resp.raise_for_status()
-            raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(raw)
-            if "score" in parsed and "feedback" in parsed:
-                parsed["evaluated_by"] = f"BugQuest AI RCA Grader ({model_name})"
-                return parsed
+    """Attempt live LLM JSON grading with automatic failover (OpenRouter -> Grok -> Gemini)."""
+    prompt = (
+        "You are a Staff Site Reliability Engineer grading an Incident Post-Mortem RCA.\n"
+        "Return ONLY valid JSON with keys: score (0-100 int), feedback ({root_cause_score (0-40), "
+        "remediation_score (0-40), communication_score (0-20), summary (string), strengths (list of 2 strings), "
+        "recommendations (list of 2 strings)}).\n\n"
+        f"Challenge: {req.challenge_title} ({req.category})\n"
+        f"Root Cause Analysis: {req.root_cause_analysis[:2000]}\n"
+        f"Preventative Measures: {req.preventative_measures[:2000]}\n"
+    )
+
+    # Build ordered provider attempts: configured primary first, then Grok fallback
+    attempts = []
+    if settings.openrouter_api_key:
+        attempts.append("openrouter")
+    if resolve_grok_config():
+        attempts.append("grok")
+    if settings.gemini_api_key:
+        attempts.append("gemini")
+
+    # Prioritize configured ai_provider at the front
+    pref = settings.ai_provider.lower()
+    if pref in ("xai", "groq"):
+        pref = "grok"
+    if pref in attempts:
+        attempts.remove(pref)
+        attempts.insert(0, pref)
+
+    async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+        for provider in attempts:
+            try:
+                if provider == "openrouter" and settings.openrouter_api_key:
+                    model_name = settings.openrouter_model or "openrouter/free"
+                    resp = await client.post(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        json={
+                            "model": model_name,
+                            "messages": [{"role": "user", "content": prompt}],
+                            "temperature": 0.2,
+                        },
+                        headers={
+                            "Authorization": f"Bearer {settings.openrouter_api_key}",
+                            "HTTP-Referer": settings.openrouter_site_url,
+                            "X-Title": settings.openrouter_site_name,
+                            "Content-Type": "application/json",
+                        },
+                    )
+                    resp.raise_for_status()
+                    raw = resp.json()["choices"][0]["message"]["content"]
+                    parsed = _parse_json_object(raw)
+                    if "score" in parsed and "feedback" in parsed:
+                        parsed["evaluated_by"] = f"BugQuest AI RCA Grader (openrouter/{model_name})"
+                        return parsed
+
+                elif provider == "grok":
+                    grok_cfg = resolve_grok_config()
+                    if not grok_cfg:
+                        continue
+                    g_key, g_endpoint, g_model = grok_cfg
+                    resp = await client.post(
+                        g_endpoint,
+                        json={
+                            "model": g_model,
+                            "messages": [{"role": "user", "content": prompt}],
+                            "response_format": {"type": "json_object"},
+                            "temperature": 0.2,
+                        },
+                        headers={"Authorization": f"Bearer {g_key}", "Content-Type": "application/json", "User-Agent": "BugQuestAI/2.0"},
+                    )
+                    resp.raise_for_status()
+                    raw = resp.json()["choices"][0]["message"]["content"]
+                    parsed = _parse_json_object(raw)
+                    if "score" in parsed and "feedback" in parsed:
+                        parsed["evaluated_by"] = f"BugQuest AI RCA Grader (grok/{g_model})"
+                        return parsed
+
+                elif provider == "gemini" and settings.gemini_api_key:
+                    model_name = settings.gemini_model or "gemini-flash-latest"
+                    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                    resp = await client.post(
+                        endpoint,
+                        json={
+                            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                            "generationConfig": {"response_mime_type": "application/json", "temperature": 0.2},
+                        },
+                        headers={"Content-Type": "application/json", "X-goog-api-key": settings.gemini_api_key},
+                    )
+                    resp.raise_for_status()
+                    raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    parsed = _parse_json_object(raw)
+                    if "score" in parsed and "feedback" in parsed:
+                        parsed["evaluated_by"] = f"BugQuest AI RCA Grader ({model_name})"
+                        return parsed
+            except Exception as exc:
+                logger.warning(f"RCA grading via {provider} failed ({exc}); trying next fallback.")
     return None
 
 

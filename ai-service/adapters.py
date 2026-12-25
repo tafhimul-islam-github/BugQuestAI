@@ -1,14 +1,55 @@
 import json
 import logging
+import re
 import httpx
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from schemas import HintRequest, HintResponse, RetrievedChunk
 from prompts import COACH_SYSTEM_PROMPT_V1, get_system_prompt, format_user_prompt
 from token_optimizer import route_model_for_tier, estimate_tokens
 from config import settings
 
 logger = logging.getLogger("bugquest.ai")
+
+
+def _parse_json_object(raw_text: str) -> Dict[str, Any]:
+    """Safely parse LLM JSON output even if wrapped in markdown ```json fences."""
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        match = re.search(r"\{[\s\S]*\}", cleaned)
+        if match:
+            return json.loads(match.group(0))
+        raise
+
+
+def resolve_grok_config() -> Optional[tuple[str, str, str]]:
+    """
+    Resolve Grok (xAI) or Groq credentials & endpoint automatically.
+    Returns (api_key, endpoint_url, model_name) or None if unconfigured.
+    """
+    raw_grok = (settings.grok_api_key or settings.xai_api_key or "").strip()
+    raw_groq = (settings.groq_api_key or "").strip()
+
+    if raw_grok:
+        is_groq_key = raw_grok.startswith("gsk_")
+        endpoint = settings.grok_base_url or (
+            "https://api.groq.com/openai/v1/chat/completions"
+            if is_groq_key
+            else "https://api.x.ai/v1/chat/completions"
+        )
+        model = settings.groq_model if is_groq_key else settings.grok_model
+        return raw_grok, endpoint, model
+
+    if raw_groq:
+        endpoint = settings.grok_base_url or "https://api.groq.com/openai/v1/chat/completions"
+        return raw_groq, endpoint, settings.groq_model
+
+    return None
 
 
 class BaseLLMAdapter(ABC):
@@ -346,10 +387,120 @@ class SimulatedFallbackAdapter(BaseLLMAdapter):
         )
 
 
+class OpenRouterAdapter(BaseLLMAdapter):
+    """OpenRouter OpenAI-compatible multi-model adapter (supports openrouter/free and paid models)."""
+    def __init__(self, api_key: str, model_name: Optional[str] = None):
+        self.api_key = api_key
+        self.model_name = model_name or settings.openrouter_model or "openrouter/free"
+
+    async def generate_hint(self, request: HintRequest, retrieved_chunks: Optional[List[RetrievedChunk]] = None) -> HintResponse:
+        endpoint = "https://openrouter.ai/api/v1/chat/completions"
+        system_prompt = get_system_prompt(settings.prompt_version)
+        user_prompt = format_user_prompt(request, retrieved_chunks)
+
+        payload = {
+            "model": self.model_name,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.2,
+        }
+
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            resp = await client.post(
+                endpoint,
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "HTTP-Referer": settings.openrouter_site_url,
+                    "X-Title": settings.openrouter_site_name,
+                    "Content-Type": "application/json",
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            raw_text = data["choices"][0]["message"]["content"]
+            parsed = _parse_json_object(raw_text)
+            actual_model = data.get("model") or self.model_name
+
+            return HintResponse(
+                summary=parsed.get("summary", "Debugging Hint"),
+                likely_issue=parsed.get("likely_issue"),
+                hint_level=request.hint_level,
+                explanation=parsed.get("explanation", ""),
+                next_steps=parsed.get("next_steps", []),
+                concept_tags=parsed.get("concept_tags", request.topics),
+                confidence=float(parsed.get("confidence", 0.92)),
+                model_used=f"openrouter/{actual_model}",
+                tokens_used=data.get("usage", {}).get("total_tokens") or estimate_tokens(user_prompt + raw_text),
+                prompt_version=settings.prompt_version,
+                retrieved_context=retrieved_chunks or [],
+            )
+
+
+class GrokAdapter(BaseLLMAdapter):
+    """xAI Grok (and Groq-compatible) OpenAI-format adapter used as primary or automatic fallback."""
+    def __init__(self, api_key: str, endpoint: str, model_name: str):
+        self.api_key = api_key
+        self.endpoint = endpoint
+        self.model_name = model_name
+
+    async def generate_hint(self, request: HintRequest, retrieved_chunks: Optional[List[RetrievedChunk]] = None) -> HintResponse:
+        system_prompt = get_system_prompt(settings.prompt_version)
+        user_prompt = format_user_prompt(request, retrieved_chunks)
+
+        payload = {
+            "model": self.model_name,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+        }
+
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            resp = await client.post(
+                self.endpoint,
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "BugQuestAI/2.0",
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            raw_text = data["choices"][0]["message"]["content"]
+            parsed = _parse_json_object(raw_text)
+
+            provider_tag = "groq" if "groq.com" in self.endpoint else "grok"
+            return HintResponse(
+                summary=parsed.get("summary", "Debugging Hint"),
+                likely_issue=parsed.get("likely_issue"),
+                hint_level=request.hint_level,
+                explanation=parsed.get("explanation", ""),
+                next_steps=parsed.get("next_steps", []),
+                concept_tags=parsed.get("concept_tags", request.topics),
+                confidence=float(parsed.get("confidence", 0.93)),
+                model_used=f"{provider_tag}/{self.model_name}",
+                tokens_used=data.get("usage", {}).get("total_tokens") or estimate_tokens(user_prompt + raw_text),
+                prompt_version=settings.prompt_version,
+                retrieved_context=retrieved_chunks or [],
+            )
+
+
 def get_ai_adapter() -> BaseLLMAdapter:
     provider = settings.ai_provider.lower()
 
-    if provider == "gemini" and settings.gemini_api_key:
+    if provider == "openrouter" and settings.openrouter_api_key:
+        return OpenRouterAdapter(settings.openrouter_api_key, settings.openrouter_model)
+    elif provider in ("grok", "xai", "groq"):
+        grok_cfg = resolve_grok_config()
+        if grok_cfg:
+            return GrokAdapter(*grok_cfg)
+    elif provider == "gemini" and settings.gemini_api_key:
         return GeminiAdapter(settings.gemini_api_key)
     elif provider == "openai" and settings.openai_api_key:
         return OpenAIAdapter(settings.openai_api_key)
@@ -359,6 +510,30 @@ def get_ai_adapter() -> BaseLLMAdapter:
         return DeepSeekAdapter(settings.deepseek_api_key)
     elif provider == "ollama":
         return OllamaLocalAdapter(settings.ollama_base_url, settings.ollama_model)
-    else:
-        logger.info("Using simulated pedagogical fallback adapter (no external keys provided).")
-        return SimulatedFallbackAdapter()
+
+    logger.info("Using simulated pedagogical fallback adapter (no external keys provided).")
+    return SimulatedFallbackAdapter()
+
+
+def get_adapter_chain() -> List[BaseLLMAdapter]:
+    """
+    Build an automatic failover chain:
+      1. Configured primary provider (e.g., OpenRouter)
+      2. Automatic Grok fallback (if configured and not already primary)
+      3. Automatic OpenRouter fallback (if configured and not already primary)
+      4. Deterministic SimulatedFallbackAdapter (zero-downtime final net)
+    """
+    chain: List[BaseLLMAdapter] = []
+    primary = get_ai_adapter()
+    if not isinstance(primary, SimulatedFallbackAdapter):
+        chain.append(primary)
+
+    grok_cfg = resolve_grok_config()
+    if grok_cfg and not any(isinstance(a, GrokAdapter) for a in chain):
+        chain.append(GrokAdapter(*grok_cfg))
+
+    if settings.openrouter_api_key and not any(isinstance(a, OpenRouterAdapter) for a in chain):
+        chain.append(OpenRouterAdapter(settings.openrouter_api_key, settings.openrouter_model))
+
+    chain.append(SimulatedFallbackAdapter())
+    return chain

@@ -49,4 +49,13 @@ return [
 
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
 
+    'judge' => [
+        'provider' => env('JUDGE_PROVIDER', 'isolated_sandbox'),
+        'node_binary' => env('NODE_BINARY'),
+        'python_binary' => env('PYTHON_BINARY'),
+        'piston_api_url' => env('PISTON_API_URL', 'https://emkc.org/api/v2/piston'),
+        'judge0_api_url' => env('JUDGE0_API_URL', 'https://judge0-ce.p.rapidapi.com'),
+        'judge0_api_key' => env('JUDGE0_API_KEY'),
+    ],
+
 ];

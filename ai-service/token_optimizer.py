@@ -20,7 +20,7 @@ class PromptCache:
     def _compute_key(self, req: HintRequest, prompt_version: str) -> str:
         normalized_code = re.sub(r"\s+", " ", req.code.strip())
         normalized_err = re.sub(r"\s+", " ", (req.error_context or "").strip())
-        raw = f"{prompt_version}|{req.challenge_title}|{req.language}|{req.hint_level}|{req.normalized_status}|{normalized_code}|{normalized_err}"
+        raw = f"{prompt_version}|{req.response_language}|{req.challenge_title}|{req.language}|{req.hint_level}|{req.normalized_status}|{normalized_code}|{normalized_err}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def get(self, req: HintRequest, prompt_version: str = "v2.0") -> Optional[HintResponse]:

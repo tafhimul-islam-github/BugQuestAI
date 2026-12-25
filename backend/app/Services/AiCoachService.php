@@ -49,9 +49,9 @@ class AiCoachService
             'response_language' => in_array($responseLanguage, ['en', 'bn'], true) ? $responseLanguage : 'en',
         ];
 
-        // 1. Attempt calling the dedicated FastAPI AI Service
+        // 1. Attempt calling the dedicated FastAPI AI Service (handles 5-stage pipeline + OpenRouter -> Grok failover)
         try {
-            $response = Http::timeout(2)->post("{$this->aiServiceUrl}/api/v1/hint", $payload);
+            $response = Http::timeout(20)->post("{$this->aiServiceUrl}/api/v1/hint", $payload);
 
             if ($response->successful()) {
                 $data = $response->json();
@@ -63,7 +63,21 @@ class AiCoachService
             Log::info("FastAPI service unreachable, checking direct provider keys: " . $e->getMessage());
         }
 
-        // 2. Direct Google Gemini API call (works in Laragon without running Python FastAPI server)
+        // 2. Direct provider failover chain (works in Laragon even without running Python FastAPI server):
+        //    OpenRouter (primary) -> Grok / Groq (automatic fallback) -> Gemini
+        $openRouterKey = (string) env('OPENROUTER_API_KEY', '');
+        if ($openRouterKey !== '') {
+            $orHint = $this->callOpenRouterDirectly($openRouterKey, $payload);
+            if ($orHint !== null) {
+                return $orHint;
+            }
+        }
+
+        $grokHint = $this->callGrokDirectly($payload);
+        if ($grokHint !== null) {
+            return $grokHint;
+        }
+
         $geminiKey = (string) env('GEMINI_API_KEY', '');
         if ($geminiKey !== '') {
             $geminiHint = $this->callGeminiDirectly($geminiKey, $payload);
@@ -81,7 +95,14 @@ class AiCoachService
      */
     public static function isOperational(): bool
     {
-        if (!empty(env('GEMINI_API_KEY')) || !empty(env('OPENROUTER_API_KEY')) || !empty(env('OPENAI_API_KEY'))) {
+        if (
+            !empty(env('OPENROUTER_API_KEY'))
+            || !empty(env('GROK_API_KEY'))
+            || !empty(env('XAI_API_KEY'))
+            || !empty(env('GROQ_API_KEY'))
+            || !empty(env('GEMINI_API_KEY'))
+            || !empty(env('OPENAI_API_KEY'))
+        ) {
             return true;
         }
 
@@ -94,15 +115,16 @@ class AiCoachService
     }
 
     /**
-     * Call Google AI Studio Gemini API directly via X-goog-api-key header.
+     * Build Socratic system & user prompts (respecting English / Bangla response_language).
      */
-    protected function callGeminiDirectly(string $apiKey, array $payload): ?array
+    protected function buildDirectPrompts(array $payload): array
     {
-        $model = env('GEMINI_MODEL', 'gemini-flash-latest');
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+        $langNote = ($payload['response_language'] ?? 'en') === 'bn'
+            ? " Write all JSON string values (summary, likely_issue, explanation, next_steps) in natural, clear Bangla (Bengali script), keeping code identifiers in English."
+            : "";
 
-        $systemInstruction = "You are BugQuest AI's Socratic debugging coach. Never reveal the full solution code directly. "
-            . "Provide progressive debugging guidance for level '{$payload['hint_level']}'. "
+        $systemInstruction = "You are BugQuest AI's Socratic debugging coach. Never reveal the full solution code directly on nudge or direction tiers. "
+            . "Provide progressive debugging guidance for level '{$payload['hint_level']}'.{$langNote} "
             . "Respond ONLY with valid JSON containing keys: "
             . "\"summary\" (string), \"likely_issue\" (string), \"explanation\" (string), "
             . "\"next_steps\" (array of strings), \"concept_tags\" (array of strings), \"confidence\" (number 0-1).";
@@ -113,6 +135,169 @@ class AiCoachService
             . "Hint Level: {$payload['hint_level']}\n"
             . "Error Context: " . ($payload['error_context'] ?? 'None') . "\n"
             . "Learner Code:\n{$payload['code']}";
+
+        return [$systemInstruction, $userPrompt];
+    }
+
+    /**
+     * Parse JSON safely even if an LLM wraps it in ```json markdown fences.
+     */
+    protected function parseJsonResponse(?string $rawText): ?array
+    {
+        if (!is_string($rawText) || trim($rawText) === '') {
+            return null;
+        }
+        $cleaned = trim($rawText);
+        if (str_starts_with($cleaned, '```')) {
+            $cleaned = preg_replace('/^```(?:json)?\s*/i', '', $cleaned) ?? $cleaned;
+            $cleaned = preg_replace('/\s*```$/', '', $cleaned) ?? $cleaned;
+        }
+        $parsed = json_decode($cleaned, true);
+        if (is_array($parsed)) {
+            return $parsed;
+        }
+        if (preg_match('/\{[\s\S]*\}/', $cleaned, $m)) {
+            $parsed = json_decode($m[0], true);
+            return is_array($parsed) ? $parsed : null;
+        }
+        return null;
+    }
+
+    /**
+     * Format parsed LLM response into the standard BugQuest hint structure.
+     */
+    protected function formatParsedHint(array $parsed, array $payload, string $modelUsed, ?int $tokensUsed = null): ?array
+    {
+        if (empty($parsed['summary']) || empty($parsed['explanation'])) {
+            return null;
+        }
+        return [
+            'summary' => $parsed['summary'],
+            'likely_issue' => $parsed['likely_issue'] ?? ($payload['error_context'] ?: 'Logic or boundary condition discrepancy.'),
+            'hint_level' => $payload['hint_level'],
+            'explanation' => $parsed['explanation'],
+            'next_steps' => is_array($parsed['next_steps'] ?? null) ? $parsed['next_steps'] : ['Review the failing test case input and trace variable states.'],
+            'concept_tags' => is_array($parsed['concept_tags'] ?? null) ? $parsed['concept_tags'] : ($payload['topics'] ?: ['debugging']),
+            'confidence' => (float) ($parsed['confidence'] ?? 0.92),
+            'model_used' => $modelUsed,
+            'tokens_used' => $tokensUsed,
+        ];
+    }
+
+    /**
+     * Call OpenRouter Chat Completions API directly (supports openrouter/free).
+     */
+    protected function callOpenRouterDirectly(string $apiKey, array $payload): ?array
+    {
+        $model = (string) env('OPENROUTER_MODEL', 'openrouter/free');
+        [$systemInstruction, $userPrompt] = $this->buildDirectPrompts($payload);
+
+        try {
+            $response = Http::timeout(18)
+                ->withHeaders([
+                    'Authorization' => "Bearer {$apiKey}",
+                    'HTTP-Referer' => (string) env('FRONTEND_URL', 'http://localhost:5173'),
+                    'X-Title' => (string) env('APP_NAME', 'BugQuest AI'),
+                    'Content-Type' => 'application/json',
+                ])
+                ->post('https://openrouter.ai/api/v1/chat/completions', [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemInstruction],
+                        ['role' => 'user', 'content' => $userPrompt],
+                    ],
+                    'temperature' => 0.2,
+                ]);
+
+            if ($response->successful()) {
+                $data = $response->json();
+                $rawText = $data['choices'][0]['message']['content'] ?? null;
+                $parsed = $this->parseJsonResponse($rawText);
+                if ($parsed !== null) {
+                    $actualModel = $data['model'] ?? $model;
+                    $tokens = isset($data['usage']['total_tokens']) ? (int) $data['usage']['total_tokens'] : null;
+                    return $this->formatParsedHint($parsed, $payload, "openrouter/{$actualModel}", $tokens);
+                }
+            } else {
+                Log::warning('OpenRouter API returned non-200 status: ' . $response->status() . ' ' . $response->body());
+            }
+        } catch (\Throwable $e) {
+            Log::warning('OpenRouter API request failed, switching to Grok fallback: ' . $e->getMessage());
+        }
+
+        return null;
+    }
+
+    /**
+     * Call xAI Grok (or Groq if gsk_ / GROQ_API_KEY) directly as automatic fallback.
+     */
+    protected function callGrokDirectly(array $payload): ?array
+    {
+        $rawGrok = trim((string) env('GROK_API_KEY', env('XAI_API_KEY', '')));
+        $rawGroq = trim((string) env('GROQ_API_KEY', ''));
+
+        if ($rawGrok !== '') {
+            $isGroq = str_starts_with($rawGrok, 'gsk_');
+            $apiKey = $rawGrok;
+            $endpoint = (string) env('GROK_BASE_URL', $isGroq
+                ? 'https://api.groq.com/openai/v1/chat/completions'
+                : 'https://api.x.ai/v1/chat/completions');
+            $model = $isGroq ? (string) env('GROQ_MODEL', 'openai/gpt-oss-120b') : (string) env('GROK_MODEL', 'grok-3-mini');
+            $providerTag = $isGroq ? 'groq' : 'grok';
+        } elseif ($rawGroq !== '') {
+            $apiKey = $rawGroq;
+            $endpoint = (string) env('GROK_BASE_URL', 'https://api.groq.com/openai/v1/chat/completions');
+            $model = (string) env('GROQ_MODEL', 'openai/gpt-oss-120b');
+            $providerTag = 'groq';
+        } else {
+            return null;
+        }
+
+        [$systemInstruction, $userPrompt] = $this->buildDirectPrompts($payload);
+
+        try {
+            $response = Http::timeout(15)
+                ->withHeaders([
+                    'Authorization' => "Bearer {$apiKey}",
+                    'Content-Type' => 'application/json',
+                    'User-Agent' => 'BugQuestAI/2.0',
+                ])
+                ->post($endpoint, [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemInstruction],
+                        ['role' => 'user', 'content' => $userPrompt],
+                    ],
+                    'response_format' => ['type' => 'json_object'],
+                    'temperature' => 0.2,
+                ]);
+
+            if ($response->successful()) {
+                $data = $response->json();
+                $rawText = $data['choices'][0]['message']['content'] ?? null;
+                $parsed = $this->parseJsonResponse($rawText);
+                if ($parsed !== null) {
+                    $tokens = isset($data['usage']['total_tokens']) ? (int) $data['usage']['total_tokens'] : null;
+                    return $this->formatParsedHint($parsed, $payload, "{$providerTag}/{$model}", $tokens);
+                }
+            } else {
+                Log::warning("{$providerTag} API returned non-200 status: " . $response->status() . ' ' . $response->body());
+            }
+        } catch (\Throwable $e) {
+            Log::warning("{$providerTag} API fallback failed: " . $e->getMessage());
+        }
+
+        return null;
+    }
+
+    /**
+     * Call Google AI Studio Gemini API directly via X-goog-api-key header.
+     */
+    protected function callGeminiDirectly(string $apiKey, array $payload): ?array
+    {
+        $model = env('GEMINI_MODEL', 'gemini-flash-latest');
+        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+        [$systemInstruction, $userPrompt] = $this->buildDirectPrompts($payload);
 
         try {
             $response = Http::timeout(12)

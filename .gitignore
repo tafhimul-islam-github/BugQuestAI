@@ -53,6 +53,8 @@ htmlcov/
 *.sqlite
 *.sqlite-journal
 *.db
+*.pdf
+*.pptx
 
 # Laravel Storage & Framework Cache
 backend/bootstrap/cache/*.php

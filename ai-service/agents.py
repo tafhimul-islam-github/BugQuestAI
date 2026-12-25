@@ -1,11 +1,14 @@
 import ast
+import logging
 import re
 from typing import Dict, Any, List
 from schemas import HintRequest, HintResponse
 from rag import rag_engine
-from adapters import get_ai_adapter
+from adapters import get_adapter_chain
 from token_optimizer import prompt_cache
 from config import settings
+
+logger = logging.getLogger("bugquest.agents")
 
 
 class GuardrailAgent:
@@ -121,10 +124,23 @@ class MultiAgentCoachingPipeline:
         retrieved_chunks = rag_engine.retrieve(req, top_k=2) if settings.enable_rag else []
         trace.append(f"KnowledgeRetrieverAgent(chunks={len(retrieved_chunks)})")
 
-        # Step 5: Socratic Coach LLM Execution (with fallback resilience)
-        adapter = get_ai_adapter()
-        resp = await adapter.generate_hint(req, retrieved_chunks=retrieved_chunks)
-        trace.append(f"SocraticCoachAgent(model={resp.model_used})")
+        # Step 5: Socratic Coach LLM Execution (automatic failover: Primary -> Grok -> Fallback)
+        resp = None
+        adapters = get_adapter_chain()
+        for idx, adapter in enumerate(adapters):
+            adapter_name = adapter.__class__.__name__
+            try:
+                resp = await adapter.generate_hint(req, retrieved_chunks=retrieved_chunks)
+                if idx > 0:
+                    trace.append(f"FallbackSwitch(-> {adapter_name})")
+                trace.append(f"SocraticCoachAgent(model={resp.model_used})")
+                break
+            except Exception as exc:
+                logger.warning(f"Adapter {adapter_name} failed ({exc}); switching to next fallback.")
+                trace.append(f"AdapterFailed({adapter_name})")
+
+        if resp is None:
+            raise RuntimeError("All AI coaching adapters failed unexpectedly.")
 
         # Step 6: Pedagogical Critic Audit & Quality Telemetry
         eval_metrics = self.critic.verify_and_score(req, resp, guardrail_info, ast_info)
