@@ -22,6 +22,7 @@ import { api, Challenge } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { executeInClientWorker } from '../services/wasmEngine';
 import { copyTextToClipboard } from '../services/clipboard';
+import { stripBugComments } from '../utils/codeSanitizer';
 
 interface SandboxRunOutput {
   status: string;
@@ -165,7 +166,7 @@ export const LiveInterviewPage: React.FC = () => {
 
           if (res.session.challenge?.repository_files?.length > 0) {
             for (const f of res.session.challenge.repository_files) {
-              initialMap[f.path] = f.content || '';
+              initialMap[f.path] = stripBugComments(f.content || '');
             }
             const firstEditable =
               res.session.challenge.repository_files.find((f: any) => f.is_editable !== false) ||
@@ -175,10 +176,10 @@ export const LiveInterviewPage: React.FC = () => {
             const jsStarter = res.session.challenge.starter_code.javascript;
             const pyStarter = res.session.challenge.starter_code.python;
             if (jsStarter) {
-              initialMap = { 'solution.js': jsStarter };
+              initialMap = { 'solution.js': stripBugComments(jsStarter) };
               defaultFile = 'solution.js';
             } else {
-              initialMap = { 'solution.py': pyStarter || '' };
+              initialMap = { 'solution.py': stripBugComments(pyStarter || '') };
               defaultFile = 'solution.py';
             }
           }
